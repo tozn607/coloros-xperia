@@ -1,0 +1,4 @@
+id=oplus_merge
+name=OPLUS Partition Merge & A/B Cleanup
+version=1.0
+order=10

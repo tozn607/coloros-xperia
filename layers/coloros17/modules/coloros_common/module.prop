@@ -1,0 +1,6 @@
+id=coloros_common
+name=ColorOS 17 Common Donor Compatibility
+version=1.0
+author=tozn
+description=Shared ColorOS 17 (Ace 3) binary/JAR/XML patches, GMS Play Store setup, 4GB RAM tuning, and AOT boot helper.
+order=25
