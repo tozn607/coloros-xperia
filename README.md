@@ -8,6 +8,11 @@ Unified ColorOS 17 ROM porting tool for Sony Xperia devices, using **OnePlus Ace
 
 See [STRUCTURE.md](STRUCTURE.md) for the repository layout, module pipeline, and per-device technical details.
 
+## Prebuilt ROMs
+- [Google Drive](https://drive.google.com/drive/folders/1ZbAquHqRBA2e6Co8CUDQhzyJWaQa3NmX?usp=share_link)
+- [Telegram Updates Channel](https://t.me/ping2109posts)
+- [Telegram Support Group](https://t.me/ping2109chat)
+
 ## Quick Start
 
 Place the donor ColorOS 17 ZIP and target LineageOS ZIP in `input/`, then run:
