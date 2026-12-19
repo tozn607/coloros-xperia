@@ -19,7 +19,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from engine.fs_utils import unpack_image
+from engine.extractors import unpack_image
 from engine.patch_utils import (
     disable_init_services,
     install_boot_logger,

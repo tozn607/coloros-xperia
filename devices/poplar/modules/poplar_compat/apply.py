@@ -14,7 +14,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from engine.fs_utils import copy_tree_merge, patch_file_content, unpack_image
+from engine.extractors import unpack_image
+from engine.fs_utils import copy_tree_merge, patch_file_content
 from engine.isa_check import audit_and_substitute
 from engine.patch_utils import (
     drop_lines_containing,

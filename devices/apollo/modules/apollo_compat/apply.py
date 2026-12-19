@@ -17,7 +17,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from engine.fs_utils import copy_tree_merge, patch_file_content, unpack_image
+from engine.extractors import unpack_image
+from engine.fs_utils import copy_tree_merge, patch_file_content
 from engine.isa_check import audit_and_substitute
 from engine.patch_utils import (
     dex_resolve,
