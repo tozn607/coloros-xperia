@@ -658,6 +658,16 @@ class PortEngine:
         ]
         subprocess.run(mke2fs_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
+        # Purge any macOS .DS_Store / ._* created between config generation and e2fsdroid
+        for root, dirs, files in os.walk(src_dir, followlinks=False):
+            for d in list(dirs):
+                if d == ".DS_Store" or d.startswith("._"):
+                    shutil.rmtree(Path(root) / d, ignore_errors=True)
+                    dirs.remove(d)
+            for fn in files:
+                if fn == ".DS_Store" or fn.startswith("._"):
+                    (Path(root) / fn).unlink(missing_ok=True)
+
         e2fsdroid_cmd = [
             str(E2FSDROID_BIN),
             "-e",
