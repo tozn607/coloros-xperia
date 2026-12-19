@@ -987,10 +987,9 @@ class PortEngine:
         info_path = self.device_dir / "neva_info.json"
         info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else {}
         codename = info.get("device_codename") or self.device
-        btype = (info.get("build_type", "alpha")).lower()
         ver = info.get("rom_version", "17.0.1")
         bdate = info.get("build_date") or datetime.datetime.now().strftime("%Y%m%d")
-        return f"coloros-{codename}-{btype}-{ver}-{bdate}"
+        return f"coloros-{codename}-{ver}-{bdate}"
 
     def compile_update_binary(self, output_path: Path = None):
         """Compile native freestanding AArch64 update-binary from devices/<codename>/src/updater.c."""
