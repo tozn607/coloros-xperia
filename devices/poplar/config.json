@@ -19,7 +19,7 @@
     },
     "vendor_patches": [],
     "boot_cmdline_extra": "",
-    "sync_boot_header_os_version": false
+    "sync_boot_header_os_version": true
   },
   "build_prop_tweaks": [
     "# === XZ1 COMPATIBILITY ===",
