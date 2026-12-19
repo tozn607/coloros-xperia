@@ -1,0 +1,16 @@
+# Workspace & build artifacts
+work/
+output/
+input/
+.neva_checkpoint.json
+bin/update-binary
+*.img
+*.zip
+
+# Logs & OS clutter
+.DS_Store
+__pycache__/
+*.pyc
+*.pyo
+logcat.txt
+neva_filtered_log.txt
