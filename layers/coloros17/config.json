@@ -148,7 +148,8 @@
       "priv-app/UMS*",
       "priv-app/DRS*",
       "priv-app/OpenID*",
-      "priv-app/SceneService*"
+      "priv-app/SceneService*",
+      "priv-app/GlobalSearch*"
     ],
     "system": [
       "priv-app/LocalTransport*",
