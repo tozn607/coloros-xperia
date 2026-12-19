@@ -12,11 +12,16 @@ from pathlib import Path
 from engine.fs_utils import copy_tree_merge
 
 
-def _resolve_part_root(fs_dir: Path, part: str) -> Path:
+def _resolve_part_root(fs_dir: Path, part: str) -> Path | None:
     base = fs_dir / part
+    if not base.exists():
+        return None
     nested = base / part
     if nested.exists() and nested.is_dir():
         return nested
+    if part != "system" and (base / "config").is_dir():
+        if all(p.name in {"config", ".DS_Store"} for p in base.iterdir()):
+            return None
     return base
 
 
@@ -61,7 +66,7 @@ def apply(context):
     # 1. Merge system_ext and product into /system/system_ext and /system/product with root symlinks
     for part in ("system_ext", "product"):
         part_root = _resolve_part_root(fs_dir, part)
-        if not part_root.exists() or not any(part_root.iterdir()):
+        if not part_root or not part_root.exists() or not any(part_root.iterdir()):
             continue
 
         target_dir = sys_inner / part
@@ -168,7 +173,7 @@ def apply(context):
 
     for part in my_parts:
         part_root = _resolve_part_root(fs_dir, part)
-        if not part_root.exists() or not any(part_root.iterdir()):
+        if not part_root or not part_root.exists() or not any(part_root.iterdir()):
             continue
 
         # Merge my_* build.prop into /system/build.prop
