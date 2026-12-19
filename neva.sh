@@ -11,7 +11,7 @@ ARGS=()
 
 show_help() {
     echo "Usage: ./neva.sh --device <codename> [OPTIONS]"
-    echo "  --device, -d <CODENAME>  Target device (poplar | xz2c)"
+    echo "  --device, -d <CODENAME>  Target device (poplar | apollo)"
     echo "  --list-devices           List supported device targets"
     echo "  --clean                  Wipe work/<device>/ and output/<device>/ and restart"
     echo "  --resume                 Resume from last checkpoint (default)"

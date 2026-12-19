@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Sony Xperia XZ2 Compact (xz2c / sdm845) Compatibility Module (order=30)
+Sony Xperia XZ2 Compact (apollo / sdm845) Compatibility Module (order=30)
 Handles XZ2c-specific hardware, Linux 4.9 compat (Bionic MADV_WIPEONFORK, EROFS->EXT4 APEXes,
 /system/xinit first-stage init, BPF/netbpfload, ashmem/memfd, Gralloc2, gpuservice, /metadata tmpfs),
 SDM845 HWC 2.3 brightness normalization, raise-to-wake bridge, camera, and overlays.
@@ -63,7 +63,7 @@ CORE_ELF_PATHS = [
 ]
 
 
-def _patch_xz2c_jars(sys_inner: Path, logger):
+def _patch_apollo_jars(sys_inner: Path, logger):
     """Apply XZ2c-specific JAR/DEX patches (HWC 2.3 brightness, ONE_SHOT sensor, SoundTriggerModule)."""
     # Normalize ColorOS 0..8191 perceptual OLED brightness to [0.016f, 1.0f] with gamma 2.0
     patch_jar_methods(
@@ -319,7 +319,7 @@ def _patch_libprocessgroup_setup(sys_inner: Path, logger):
 
 
 def _patch_libui_gralloc2(sys_inner: Path, logger):
-    """Bypass API > 35 Gralloc4+ gate in libui.so so Gralloc 2.1 mapper works on xz2c."""
+    """Bypass API > 35 Gralloc4+ gate in libui.so so Gralloc 2.1 mapper works on apollo."""
     specs = {
         "lib64/libui.so": [
             (bytes.fromhex("f9b200941f8c0071ac050054"), bytes.fromhex("f9b200941f8c00711f2003d5")),
@@ -373,7 +373,7 @@ def _patch_metadata_tmpfs(sys_inner: Path, logger):
     assert anchor in txt, "Expected '    restorecon /metadata' in /system/etc/init/hw/init.rc"
     txt = txt.replace(
         anchor,
-        "    # xz2c has no /metadata partition; mount tmpfs for aconfigd/apexd/vold\n"
+        "    # apollo has no /metadata partition; mount tmpfs for aconfigd/apexd/vold\n"
         "    mount tmpfs tmpfs /metadata nosuid nodev mode=0755,uid=0,gid=0\n"
         + anchor,
         1,
@@ -382,11 +382,11 @@ def _patch_metadata_tmpfs(sys_inner: Path, logger):
     logger.info("  [+] Patched /system/etc/init/hw/init.rc to mount tmpfs on /metadata in early-init")
 
 
-def _install_xz2c_boot_compat(sys_inner: Path, logger):
+def _install_apollo_boot_compat(sys_inner: Path, logger):
     """Install XZ2c post-boot script (delegates to neva_coloros_boot.sh + schedutil + NFC guard) and init rc."""
     bin_dir = sys_inner / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    boot_sh = bin_dir / "neva_xz2c_boot.sh"
+    boot_sh = bin_dir / "neva_apollo_boot.sh"
     boot_sh.write_text(
         """#!/system/bin/sh
 /system/bin/sh /system/bin/neva_coloros_boot.sh
@@ -420,29 +420,29 @@ fi
     )
     boot_sh.chmod(0o755)
 
-    empty_dir = sys_inner / "etc" / "xz2c_empty"
+    empty_dir = sys_inner / "etc" / "apollo_empty"
     empty_dir.mkdir(parents=True, exist_ok=True)
     empty_dir.chmod(0o755)
 
     init_dir = sys_inner / "etc" / "init"
     init_dir.mkdir(parents=True, exist_ok=True)
-    rc_path = init_dir / "neva_xz2c_compat.rc"
+    rc_path = init_dir / "neva_apollo_compat.rc"
     rc_content = """# ColorOS-XZ2C post-boot compatibility helper
 on post-fs
     setprop vendor.audio.hw.aac.encoder false
     setprop qcom.hw.aac.encoder false
     # Mask LineageOS vendor phone-UID APKs whose platform cert collides with ColorOS TeleService/TelephonyProvider
-    mount none /system/etc/xz2c_empty /vendor/app/CneApp bind
-    mount none /system/etc/xz2c_empty /vendor/app/IWlanService bind
+    mount none /system/etc/apollo_empty /vendor/app/CneApp bind
+    mount none /system/etc/apollo_empty /vendor/app/IWlanService bind
 
 on boot
     setprop vendor.audio.hw.aac.encoder false
     setprop qcom.hw.aac.encoder false
 
 on property:sys.boot_completed=1
-    start neva_xz2c_compat
+    start neva_apollo_compat
 
-service neva_xz2c_compat /system/bin/sh /system/bin/neva_xz2c_boot.sh
+service neva_apollo_compat /system/bin/sh /system/bin/neva_apollo_boot.sh
     user root
     group root
     seclabel u:r:shell:s0
@@ -450,7 +450,7 @@ service neva_xz2c_compat /system/bin/sh /system/bin/neva_xz2c_boot.sh
     oneshot
 """
     rc_path.write_text(rc_content, encoding="utf-8")
-    logger.info("  [+] Installed /system/etc/init/neva_xz2c_compat.rc + /system/bin/neva_xz2c_boot.sh")
+    logger.info("  [+] Installed /system/etc/init/neva_apollo_compat.rc + /system/bin/neva_apollo_boot.sh")
 
 
 def _patch_sony_surface_alloc(so_path: Path, logger):
@@ -859,12 +859,12 @@ def _convert_erofs_apexes_to_ext4(sys_inner: Path, base_dir: Path, bin_dir: Path
     logger.success(f"  [+] Converted {converted} APEX(es) to EXT4 (4096-byte aligned & AVB/APK signed)")
 
 
-def _install_xz2c_first_stage_init(sar_root: Path, sys_inner: Path, target_sys_inner: Path, logger):
-    """Port stock xz2c first-stage init + isolated linker64/libs in /system/xinit for legacy SAR handoff."""
+def _install_apollo_first_stage_init(sar_root: Path, sys_inner: Path, target_sys_inner: Path, logger):
+    """Port stock apollo first-stage init + isolated linker64/libs in /system/xinit for legacy SAR handoff."""
     src_init = target_sys_inner / "bin" / "init"
     src_linker = target_sys_inner / "bin" / "bootstrap" / "linker64"
     if not src_init.exists() or not src_linker.exists():
-        logger.warn("  [!] Missing xz2c stock init or bootstrap linker64; skipping /system/xinit.")
+        logger.warn("  [!] Missing apollo stock init or bootstrap linker64; skipping /system/xinit.")
         return
 
     xinit_dir = sys_inner / "xinit"
@@ -880,9 +880,9 @@ def _install_xz2c_first_stage_init(sar_root: Path, sys_inner: Path, target_sys_i
     assert len(old_lib) == len(new_lib)
     assert len(old_lcfg) == len(new_lcfg)
     if old_lib not in linker_bytes:
-        raise RuntimeError("Expected /system/lib64\\0 in xz2c bootstrap linker64")
+        raise RuntimeError("Expected /system/lib64\\0 in apollo bootstrap linker64")
     if old_lcfg not in linker_bytes:
-        raise RuntimeError("Expected /linkerconfig/ld.config.txt\\0 in xz2c bootstrap linker64")
+        raise RuntimeError("Expected /linkerconfig/ld.config.txt\\0 in apollo bootstrap linker64")
     dst_linker = xinit_dir / "linker64"
     dst_linker.write_bytes(linker_bytes.replace(old_lib, new_lib).replace(old_lcfg, new_lcfg))
     dst_linker.chmod(0o755)
@@ -892,7 +892,7 @@ def _install_xz2c_first_stage_init(sar_root: Path, sys_inner: Path, target_sys_i
     new_interp = b"/system/xinit/linker64" + b"\x00" * 9
     assert len(old_interp) == len(new_interp)
     if init_bytes.count(old_interp) != 1:
-        raise RuntimeError(f"Expected 1 PT_INTERP in xz2c init, found {init_bytes.count(old_interp)}")
+        raise RuntimeError(f"Expected 1 PT_INTERP in apollo init, found {init_bytes.count(old_interp)}")
     dst_init = xinit_dir / "init"
     dst_init.write_bytes(init_bytes.replace(old_interp, new_interp, 1))
     dst_init.chmod(0o755)
@@ -954,18 +954,18 @@ def _install_xz2c_first_stage_init(sar_root: Path, sys_inner: Path, target_sys_i
         if "/system/xinit" not in fc_txt:
             with open(plat_fc, "a", encoding="utf-8") as f:
                 f.write(
-                    "\n# xz2c first-stage init\n"
+                    "\n# apollo first-stage init\n"
                     "/system/xinit(/.*)?         u:object_r:system_file:s0\n"
                     "/system/xinit/init          u:object_r:init_exec:s0\n"
                     "/system/xinit/linker64      u:object_r:system_linker_exec:s0\n"
                     "/system/xinit/ld64          u:object_r:system_linker_exec:s0\n"
                 )
 
-    logger.info(f"  [+] Ported xz2c first-stage init -> /system/xinit/init ({copied} libs, /init -> /system/xinit/init)")
+    logger.info(f"  [+] Ported apollo first-stage init -> /system/xinit/init ({copied} libs, /init -> /system/xinit/init)")
 
 
-def _install_xz2c_display_overlay(sys_inner: Path, base_dir: Path, logger):
-    """Build and install static RRO Xz2cDisplayOverlay.apk (16dp corners, debounce, XZ2c lux table)."""
+def _install_apollo_display_overlay(sys_inner: Path, base_dir: Path, logger):
+    """Build and install static RRO ApolloDisplayOverlay.apk (16dp corners, debounce, XZ2c lux table)."""
     aapt2 = find_build_tool("aapt2")
     apksigner = find_build_tool("apksigner")
     zipalign = find_build_tool("zipalign")
@@ -973,17 +973,17 @@ def _install_xz2c_display_overlay(sys_inner: Path, base_dir: Path, logger):
     key_pk8 = base_dir / "security" / "aosp_platform.pk8"
     cert_pem = base_dir / "security" / "aosp_platform.x509.pem"
     if not (aapt2 and apksigner and fw_res.exists() and key_pk8.exists() and cert_pem.exists()):
-        logger.warn("  [!] Missing build-tools/framework-res/keys for Xz2cDisplayOverlay; skipping.")
+        logger.warn("  [!] Missing build-tools/framework-res/keys for ApolloDisplayOverlay; skipping.")
         return
 
-    with tempfile.TemporaryDirectory(prefix="xz2c_rro_") as td:
+    with tempfile.TemporaryDirectory(prefix="apollo_rro_") as td:
         td_p = Path(td)
         res_dir = td_p / "res" / "values"
         res_dir.mkdir(parents=True, exist_ok=True)
         (td_p / "AndroidManifest.xml").write_text(
             '<?xml version="1.0" encoding="utf-8"?>\n'
             '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n'
-            '    package="com.neva.xz2c.display.overlay">\n'
+            '    package="com.neva.apollo.display.overlay">\n'
             '    <application android:hasCode="false" />\n'
             '    <overlay android:targetPackage="android" android:isStatic="true" android:priority="100" />\n'
             '</manifest>\n',
@@ -1070,15 +1070,15 @@ def _install_xz2c_display_overlay(sys_inner: Path, base_dir: Path, logger):
             ],
             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        dst_apk = sys_inner / "product" / "overlay" / "Xz2cDisplayOverlay.apk"
+        dst_apk = sys_inner / "product" / "overlay" / "ApolloDisplayOverlay.apk"
         dst_apk.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(aligned_apk, dst_apk)
         dst_apk.chmod(0o644)
-        logger.info("  [+] Built & installed /system/product/overlay/Xz2cDisplayOverlay.apk")
+        logger.info("  [+] Built & installed /system/product/overlay/ApolloDisplayOverlay.apk")
 
 
-def _install_xz2c_systemui_overlay(sys_inner: Path, base_dir: Path, logger):
-    """Build and install static RRO Xz2cSystemUIOverlay.apk to trim right-side status bar padding."""
+def _install_apollo_systemui_overlay(sys_inner: Path, base_dir: Path, logger):
+    """Build and install static RRO ApolloSystemUIOverlay.apk to trim right-side status bar padding."""
     aapt2 = find_build_tool("aapt2")
     apksigner = find_build_tool("apksigner")
     zipalign = find_build_tool("zipalign")
@@ -1087,17 +1087,17 @@ def _install_xz2c_systemui_overlay(sys_inner: Path, base_dir: Path, logger):
     key_pk8 = base_dir / "security" / "aosp_platform.pk8"
     cert_pem = base_dir / "security" / "aosp_platform.x509.pem"
     if not (aapt2 and apksigner and fw_res.exists() and sysui_apk.exists() and key_pk8.exists() and cert_pem.exists()):
-        logger.warn("  [!] Missing build-tools/SystemUI.apk/keys for Xz2cSystemUIOverlay; skipping.")
+        logger.warn("  [!] Missing build-tools/SystemUI.apk/keys for ApolloSystemUIOverlay; skipping.")
         return
 
-    with tempfile.TemporaryDirectory(prefix="xz2c_sysui_rro_") as td:
+    with tempfile.TemporaryDirectory(prefix="apollo_sysui_rro_") as td:
         td_p = Path(td)
         res_dir = td_p / "res" / "values"
         res_dir.mkdir(parents=True, exist_ok=True)
         (td_p / "AndroidManifest.xml").write_text(
             '<?xml version="1.0" encoding="utf-8"?>\n'
             '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n'
-            '    package="com.neva.xz2c.systemui.overlay">\n'
+            '    package="com.neva.apollo.systemui.overlay">\n'
             '    <application android:hasCode="false" />\n'
             '    <overlay android:targetPackage="com.android.systemui" android:isStatic="true" android:priority="100" />\n'
             '</manifest>\n',
@@ -1140,11 +1140,11 @@ def _install_xz2c_systemui_overlay(sys_inner: Path, base_dir: Path, logger):
             ],
             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        dst_apk = sys_inner / "product" / "overlay" / "Xz2cSystemUIOverlay.apk"
+        dst_apk = sys_inner / "product" / "overlay" / "ApolloSystemUIOverlay.apk"
         dst_apk.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(aligned_apk, dst_apk)
         dst_apk.chmod(0o644)
-        logger.info("  [+] Built & installed /system/product/overlay/Xz2cSystemUIOverlay.apk")
+        logger.info("  [+] Built & installed /system/product/overlay/ApolloSystemUIOverlay.apk")
 
 
 def apply(context):
@@ -1164,7 +1164,7 @@ def apply(context):
     target_sys_inner = resolve_target_sys_inner(target_fs_dir)
     target_vendor = target_fs_dir / "vendor"
 
-    logger.info("Applying Sony Xperia XZ2 Compact (xz2c / sdm845) compatibility layer...")
+    logger.info("Applying Sony Xperia XZ2 Compact (apollo / sdm845) compatibility layer...")
 
     # 1. ARMv8.2-A ISA audit
     if target_sys_inner.exists():
@@ -1181,11 +1181,11 @@ def apply(context):
         or (target_sys_inner / "lib" / "libc.so").is_symlink()
     )
     if is_64bit_only_donor and has_target_32bit:
-        logger.info("  [*] Donor is 64-bit-only; preserving xz2c 32-bit Bionic runtime for vendor HALs...")
+        logger.info("  [*] Donor is 64-bit-only; preserving apollo 32-bit Bionic runtime for vendor HALs...")
         target_runtime_apex = target_sys_inner / "apex" / "com.android.runtime.apex"
         if target_runtime_apex.exists():
             shutil.copy2(target_runtime_apex, sys_inner / "apex" / "com.android.runtime.apex")
-            logger.info("  [+] Ported xz2c dual-arch (64+32-bit) com.android.runtime.apex")
+            logger.info("  [+] Ported apollo dual-arch (64+32-bit) com.android.runtime.apex")
 
         (sys_inner / "lib").mkdir(parents=True, exist_ok=True)
         (sys_inner / "lib" / "bootstrap").mkdir(parents=True, exist_ok=True)
@@ -1207,7 +1207,7 @@ def apply(context):
                 sys_inner / "system_ext" / "lib",
                 overwrite=False,
             )
-        logger.info(f"  [+] Preserved {copied_32} 32-bit runtime libraries from xz2c base")
+        logger.info(f"  [+] Preserved {copied_32} 32-bit runtime libraries from apollo base")
 
     # 3. Root mountpoints (/persist, /cache -> /data/cache) & symlinks (/bt_firmware, /firmware)
     for dir_name in ("persist", "bt_firmware", "firmware"):
@@ -1236,17 +1236,17 @@ def apply(context):
                 dst_ap = apex_dir / "com.android.uprobestats.apex"
                 dst_ap.write_bytes(z.read("original_apex"))
                 dst_ap.chmod(0o644)
-                logger.info("  [+] Ported xz2c 4.9-compatible com.android.uprobestats.apex")
+                logger.info("  [+] Ported apollo 4.9-compatible com.android.uprobestats.apex")
             else:
                 shutil.copy2(target_uprobestats, apex_dir / "com.android.uprobestats.capex")
-                logger.info("  [+] Ported xz2c 4.9-compatible com.android.uprobestats.capex")
+                logger.info("  [+] Ported apollo 4.9-compatible com.android.uprobestats.capex")
     else:
         logger.info("  [+] Keeping donor com.android.uprobestats.apex (uprobestatsbpfload/bpf will be stripped during EXT4 conversion)")
 
     target_tethering = target_sys_inner / "apex" / "com.android.tethering.capex"
     if target_tethering.exists():
         has_mainline_bpf = False
-        with tempfile.TemporaryDirectory(prefix="xz2c_teth_") as td:
+        with tempfile.TemporaryDirectory(prefix="apollo_teth_") as td:
             td_p = Path(td)
             with zipfile.ZipFile(target_tethering) as z:
                 if "original_apex" in z.namelist():
@@ -1266,7 +1266,7 @@ def apply(context):
                 dst_nbpf = sys_inner / "bin" / "netbpfload"
                 shutil.copy2(src_nbpf, dst_nbpf)
                 dst_nbpf.chmod(0o755)
-                logger.info("  [+] Ported xz2c 4.9-compatible /system/bin/netbpfload")
+                logger.info("  [+] Ported apollo 4.9-compatible /system/bin/netbpfload")
 
             src_bpf_mainline = unpacked / "etc" / "bpf" / "mainline"
             src_bpf_dir = unpacked / "etc" / "bpf"
@@ -1277,18 +1277,18 @@ def apply(context):
                 copy_tree_merge(src_bpf_mainline, dst_bpf_teth, overwrite=True)
                 for obj in dst_bpf_teth.glob("*.o"):
                     obj.chmod(0o644)
-                logger.info("  [+] Ported xz2c 4.9-compatible /system/etc/bpf_tethering/*.o (mainline)")
+                logger.info("  [+] Ported apollo 4.9-compatible /system/etc/bpf_tethering/*.o (mainline)")
             elif src_bpf_dir.exists():
                 dst_bpf_teth = sys_inner / "etc" / "bpf_tethering"
                 shutil.rmtree(dst_bpf_teth, ignore_errors=True)
                 copy_tree_merge(src_bpf_dir, dst_bpf_teth, overwrite=True)
                 for obj in dst_bpf_teth.rglob("*.o"):
                     obj.chmod(0o644)
-                logger.info("  [+] Ported xz2c 4.9-compatible /system/etc/bpf_tethering/ (full etc/bpf)")
+                logger.info("  [+] Ported apollo 4.9-compatible /system/etc/bpf_tethering/ (full etc/bpf)")
 
             src_netd_upd = unpacked / "lib64" / "libnetd_updatable.so"
             if src_netd_upd.exists():
-                dst_netd_dir = sys_inner / "lib64" / "xz2c_tethering"
+                dst_netd_dir = sys_inner / "lib64" / "apollo_tethering"
                 dst_netd_dir.mkdir(parents=True, exist_ok=True)
                 dst_netd_upd = dst_netd_dir / "libnetd_updatable.so"
                 upd_bytes = src_netd_upd.read_bytes()
@@ -1299,18 +1299,18 @@ def apply(context):
                     upd_bytes = upd_bytes.replace(old_fmt, new_fmt)
                     dst_netd_upd.write_bytes(upd_bytes)
                     dst_netd_upd.chmod(0o644)
-                    logger.info("  [+] Ported xz2c 4.9-compatible /system/lib64/xz2c_tethering/libnetd_updatable.so (fmt::v11 -> v12)")
+                    logger.info("  [+] Ported apollo 4.9-compatible /system/lib64/apollo_tethering/libnetd_updatable.so (fmt::v11 -> v12)")
                 elif new_fmt in upd_bytes:
                     dst_netd_upd.write_bytes(upd_bytes)
                     dst_netd_upd.chmod(0o644)
-                    logger.info("  [+] Ported xz2c 4.9-compatible /system/lib64/xz2c_tethering/libnetd_updatable.so")
+                    logger.info("  [+] Ported apollo 4.9-compatible /system/lib64/apollo_tethering/libnetd_updatable.so")
                 else:
-                    raise RuntimeError("Expected fmt::v11::vformat symbol in xz2c libnetd_updatable.so")
+                    raise RuntimeError("Expected fmt::v11::vformat symbol in apollo libnetd_updatable.so")
 
         nbpf_rc = sys_inner / "etc" / "init" / "netbpfload.rc"
         if nbpf_rc.exists():
             rc_txt = nbpf_rc.read_text(encoding="utf-8", errors="ignore")
-            if "netbpfload_xz2c" not in rc_txt:
+            if "netbpfload_apollo" not in rc_txt:
                 if "    exec_start bpfloader" not in rc_txt:
                     logger.error("  [-] Expected '    exec_start bpfloader' in netbpfload.rc")
                     return False
@@ -1319,14 +1319,14 @@ def apply(context):
                     "    exec_start bpfloader",
                     "    mount none /system/bin/netbpfload /apex/com.android.tethering/bin/netbpfload bind\n"
                     f"    mount none /system/etc/bpf_tethering {bpf_mount_target} bind\n"
-                    "    mount none /system/lib64/xz2c_tethering/libnetd_updatable.so /apex/com.android.tethering/lib64/libnetd_updatable.so bind\n"
-                    "    exec_start netbpfload_xz2c",
+                    "    mount none /system/lib64/apollo_tethering/libnetd_updatable.so /apex/com.android.tethering/lib64/libnetd_updatable.so bind\n"
+                    "    exec_start netbpfload_apollo",
                     1,
                 )
                 if not rc_txt.endswith("\n"):
                     rc_txt += "\n"
                 rc_txt += (
-                    "\nservice netbpfload_xz2c /system/bin/netbpfload\n"
+                    "\nservice netbpfload_apollo /system/bin/netbpfload\n"
                     "    disabled\n"
                     "    capabilities CHOWN SYS_ADMIN NET_ADMIN SYSLOG\n"
                     "    group root graphics network_stack net_admin net_bw_acct net_bw_stats net_raw system\n"
@@ -1339,20 +1339,20 @@ def apply(context):
                     "    reboot_on_failure reboot,bpfloader-failed\n"
                 )
                 nbpf_rc.write_text(rc_txt, encoding="utf-8")
-                logger.info(f"  [+] Patched /system/etc/init/netbpfload.rc for netbpfload_xz2c ({bpf_mount_target})")
+                logger.info(f"  [+] Patched /system/etc/init/netbpfload.rc for netbpfload_apollo ({bpf_mount_target})")
 
     target_bpfloader = target_sys_inner / "bin" / "bpfloader"
     if target_bpfloader.exists():
         shutil.copy2(target_bpfloader, sys_inner / "bin" / "bpfloader")
         (sys_inner / "bin" / "bpfloader").chmod(0o755)
-        logger.info("  [+] Ported xz2c 4.9-compatible /system/bin/bpfloader")
+        logger.info("  [+] Ported apollo 4.9-compatible /system/bin/bpfloader")
 
     target_bpf = target_sys_inner / "etc" / "bpf"
     if target_bpf.exists():
         dst_bpf = sys_inner / "etc" / "bpf"
         shutil.rmtree(dst_bpf, ignore_errors=True)
         copy_tree_merge(target_bpf, dst_bpf, overwrite=True)
-        logger.info("  [+] Ported xz2c 4.9-compatible /system/etc/bpf")
+        logger.info("  [+] Ported apollo 4.9-compatible /system/etc/bpf")
 
     # 3c. Deduplicate APEX-provided libs and mark graphics services updatable
     for dup_lib in (
@@ -1375,7 +1375,7 @@ def apply(context):
     _patch_libprocessgroup_setup(sys_inner, logger)
     _patch_libui_gralloc2(sys_inner, logger)
     _patch_gpuservice_ebpf(sys_inner, logger)
-    _patch_xz2c_jars(sys_inner, logger)
+    _patch_apollo_jars(sys_inner, logger)
     _patch_raise_to_wake(sys_inner, logger)
 
     # Virtual audio policy XML from donor odm
@@ -1496,7 +1496,7 @@ def apply(context):
                 return False
 
     # 5. Boot compat, Camera, WebView, LatinIME, and Overlays
-    _install_xz2c_boot_compat(sys_inner, logger)
+    _install_apollo_boot_compat(sys_inner, logger)
     _port_camera(sys_inner, target_sys_inner, logger)
 
     src_webview = target_sys_inner / "product" / "app" / "webview" / "webview.apk"
@@ -1525,14 +1525,14 @@ def apply(context):
             dst_rro.chmod(0o644)
         logger.info("  [+] Ported LineageOS AOSP Keyboard (LatinIME) -> /system/product/app/LatinIME")
 
-    _install_xz2c_display_overlay(sys_inner, base_dir, logger)
-    _install_xz2c_systemui_overlay(sys_inner, base_dir, logger)
+    _install_apollo_display_overlay(sys_inner, base_dir, logger)
+    _install_apollo_systemui_overlay(sys_inner, base_dir, logger)
 
-    # 6. Linux 4.9 Bionic MADV_WIPEONFORK, EROFS -> EXT4 APEX conversion, & xz2c first-stage init
+    # 6. Linux 4.9 Bionic MADV_WIPEONFORK, EROFS -> EXT4 APEX conversion, & apollo first-stage init
     _patch_bionic_madv_wipeonfork(sys_inner, logger)
     if fs_type == "ext4":
         _convert_erofs_apexes_to_ext4(sys_inner, base_dir, bin_dir, logger)
-    _install_xz2c_first_stage_init(sar_root, sys_inner, target_sys_inner, logger)
+    _install_apollo_first_stage_init(sar_root, sys_inner, target_sys_inner, logger)
 
-    logger.success("XZ2 Compact (xz2c) compatibility layer applied.")
+    logger.success("XZ2 Compact (apollo) compatibility layer applied.")
     return True

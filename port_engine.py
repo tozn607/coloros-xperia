@@ -213,12 +213,15 @@ class PortEngine:
         target_zip = None
         donor_zip = None
         target_codename = self.config["target_device"]["codename"].upper()
+        target_tags = [target_codename] + [
+            a.upper() for a in self.config["target_device"].get("firmware_aliases", [])
+        ]
         donor_model = self.config["donor_device"]["model"].upper()
 
         donor_fallback = None
         for z in zips:
             name_up = z.name.upper()
-            if target_codename in name_up:
+            if any(tag in name_up for tag in target_tags):
                 target_zip = z
             elif donor_model in name_up:
                 donor_zip = z
@@ -1105,7 +1108,7 @@ class PortEngine:
 
 def main():
     parser = argparse.ArgumentParser(description="ColorOS 17 Unified Porting Engine for Sony Xperia")
-    parser.add_argument("--device", "-d", help="Target device codename (e.g. poplar, xz2c)")
+    parser.add_argument("--device", "-d", help="Target device codename (e.g. poplar, apollo)")
     parser.add_argument("--list-devices", action="store_true", help="List available device targets")
     parser.add_argument("--clean", action="store_true", help="Wipe work/<device>/ and output/<device>/ and restart")
     parser.add_argument(

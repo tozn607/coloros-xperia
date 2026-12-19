@@ -1,6 +1,6 @@
 # ColorOS-Xperia Repository Structure & Device Reference
 
-> **Purpose:** Reference map for debugging or extending a single device (`poplar` or `xz2c`) without scanning unrelated device directories.
+> **Purpose:** Reference map for debugging or extending a single device (`poplar` or `apollo`) without scanning unrelated device directories.
 
 ---
 
@@ -44,11 +44,11 @@ coloros-xperia/
     │   ├── neva_info.json
     │   ├── src/updater.c
     │   └── modules/poplar_compat/ [order=30]
-    └── xz2c/                              # Sony Xperia XZ2 Compact
+    └── apollo/                            # Sony Xperia XZ2 Compact
         ├── config.json
         ├── neva_info.json
         ├── src/updater.c
-        └── modules/xz2c_compat/   [order=30]
+        └── modules/apollo_compat/ [order=30]
 ```
 
 ---
@@ -88,15 +88,15 @@ Discovers `layers/coloros17/modules/*` and `devices/<codename>/modules/*`:
 
 ---
 
-### `xz2c` — Sony Xperia XZ2 Compact (`devices/xz2c/`)
+### `apollo` — Sony Xperia XZ2 Compact (`devices/apollo/`)
 | Attribute | Value |
 |---|---|
 | **SoC / ISA** | Qualcomm SDM845 (Snapdragon 845, Kryo 385) — `armv8.2` (`DOTPROD` supported; flags `BF16`, `I8MM`, `SVE`, `SME`, `MOPS`, `CSSC`) |
-| **Target Base** | LineageOS 22.2 (`xz2c`), Android 15, **Linux 4.9** |
+| **Target Base** | LineageOS 22.2 (`apollo`, ZIP alias `xz2c`), Android 15, **Linux 4.9** |
 | **Partition / FS** | **A/B**, `system.img` = **EXT4** (`mke2fs` + `e2fsdroid`), max `8,589,934,592` bytes (8192 MiB); `vendor.img` = `1,056,714,752` bytes |
 | **Target Extraction** | `payload.bin` (`boot`, `dtbo`, `vbmeta`, `system`, `vendor`) |
 | **Vendor In-Place Patches** | Strip `fileencryption=ice` & `,avb`, add `can-swap-width-height` to HEVC/VP8/VP9 decoders, `hvdcp_opti` ubsan mul-overflow bypass, `zramsize=25%` → `zramsize=60%` |
 | **Boot Patches** | Ramdisk `fstab.qcom` (strip `fileencryption`/`avb`, `zramsize=25%->60%`), cmdline `androidboot.selinux=permissive loglevel=7 printk.devkmsg=on`, sync `os_version` & `os_patch_level` with donor `build.prop` for QTI Keymaster 3.0 |
 | **Display / GPU** | 5.0" 1080x2160 60Hz LCD, `480` DPI, Adreno 630 (`skiaglthreaded`, `use_buffer_age=true`, `disable_client_composition_cache=0`, triple buffering) |
-| **`xz2c_compat` Scope** | • ARMv8.2-A ISA audit & 32-bit Bionic runtime preservation<br>• Linux 4.9 suite: Bionic `MADV_WIPEONFORK -> MADV_NORMAL`, EROFS→EXT4 APEX conversion (`clatd` 6755, `uprobestats` strip), `/system/xinit` first-stage init + isolated `bpfloader`, `libnetd_updatable.so` (`fmt::v11 -> v12`), `service-connectivity.jar` BPF 4.9 gating, `libcutils` ashmem + `__use_memfd`, `libhwui` `F_SEAL_FUTURE_WRITE` strip, `libprocessgroup_setup` (`cpuset_v2_mode` strip), `libui` Gralloc2 bypass, `gpuservice`/`libgpuwork` eBPF no-op, `/metadata` tmpfs mount, SELinux CIL `nlmsg`/`policycaps` strip + `secilc`<br>• HWC 2.3 brightness normalization (`getBacklightFromBrightness` gamma 2.0)<br>• Raise-to-wake bridge to SOMC `pickup_gesture` (type 25) + `SoundTriggerModule` rethrow<br>• Camera (`SemcCameraUI` or `Aperture`) + 32-bit `libEGL.so` & `configstore`<br>• `Xz2cDisplayOverlay.apk` (16dp corners, debounce, XZ2c lux table) & `Xz2cSystemUIOverlay.apk`<br>• `neva_xz2c_compat.rc` (masks `CneApp`/`IWlanService`) & `neva_xz2c_boot.sh` (calls `neva_coloros_boot.sh` + SDM845 schedutil + NXP NFC SIGABRT guard) |
+| **`apollo_compat` Scope** | • ARMv8.2-A ISA audit & 32-bit Bionic runtime preservation<br>• Linux 4.9 suite: Bionic `MADV_WIPEONFORK -> MADV_NORMAL`, EROFS→EXT4 APEX conversion (`clatd` 6755, `uprobestats` strip), `/system/xinit` first-stage init + isolated `bpfloader`, `libnetd_updatable.so` (`fmt::v11 -> v12`), `service-connectivity.jar` BPF 4.9 gating, `libcutils` ashmem + `__use_memfd`, `libhwui` `F_SEAL_FUTURE_WRITE` strip, `libprocessgroup_setup` (`cpuset_v2_mode` strip), `libui` Gralloc2 bypass, `gpuservice`/`libgpuwork` eBPF no-op, `/metadata` tmpfs mount, SELinux CIL `nlmsg`/`policycaps` strip + `secilc`<br>• HWC 2.3 brightness normalization (`getBacklightFromBrightness` gamma 2.0)<br>• Raise-to-wake bridge to SOMC `pickup_gesture` (type 25) + `SoundTriggerModule` rethrow<br>• Camera (`SemcCameraUI` or `Aperture`) + 32-bit `libEGL.so` & `configstore`<br>• `ApolloDisplayOverlay.apk` (16dp corners, debounce, XZ2c lux table) & `ApolloSystemUIOverlay.apk`<br>• `neva_apollo_compat.rc` (masks `CneApp`/`IWlanService`) & `neva_apollo_boot.sh` (calls `neva_coloros_boot.sh` + SDM845 schedutil + NXP NFC SIGABRT guard) |
 | **Updater (`src/updater.c`)** | A/B EXT4 slot-aware flasher (`boot`, `system`, `vendor`, `vbmeta`) |

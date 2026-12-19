@@ -4,7 +4,7 @@ Unified ColorOS 17 ROM porting tool for Sony Xperia devices, using **OnePlus Ace
 
 ## Supported Devices
 - **Sony Xperia XZ1** (`poplar`)
-- **Sony Xperia XZ2 Compact** (`xz2c`)
+- **Sony Xperia XZ2 Compact** (`apollo`)
 
 See [STRUCTURE.md](STRUCTURE.md) for the repository layout, module pipeline, and per-device technical details.
 
@@ -20,7 +20,7 @@ Place the donor ColorOS 17 ZIP and target LineageOS ZIP in `input/`, then run:
 ./neva.sh --device poplar --clean --img
 
 # Build a TWRP/Recovery flashable ZIP (output/<device>/)
-./neva.sh --device xz2c --clean --zip
+./neva.sh --device apollo --clean --zip
 ```
 
 ## Credits

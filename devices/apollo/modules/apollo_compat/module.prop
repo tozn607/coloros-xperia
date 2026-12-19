@@ -1,5 +1,5 @@
-id=xz2c_compat
-name=Sony Xperia XZ2 Compact (xz2c) Compatibility
+id=apollo_compat
+name=Sony Xperia XZ2 Compact (apollo) Compatibility
 version=1.0
 author=tozn
 description=SDM845 ARMv8.2-A ISA audit, Linux 4.9 xinit/BPF/APEX-EXT4/ashmem/memfd compat, HWC 2.3 brightness, raise-to-wake, camera, and overlays.

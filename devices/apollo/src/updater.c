@@ -1,5 +1,5 @@
 // updater.c - Standalone Native Recovery Installer & ZIP64 Stream Unsparser
-// Target: Sony Xperia XZ2 Compact (xz2c / sdm845)
+// Target: Sony Xperia XZ2 Compact (apollo / sdm845)
 // Freestanding static Linux AArch64 executable; immune to Busybox/Toybox unzip ZIP64 bugs.
 
 typedef unsigned char uint8_t;
@@ -470,7 +470,7 @@ void main_app(int argc, char **argv) {
 
   ui_print(" ");
   ui_print("==================================================");
-  ui_print(" ColorOS 17 for Sony Xperia XZ2 Compact (xz2c)");
+  ui_print(" ColorOS 17 for Sony Xperia XZ2 Compact (apollo)");
   ui_print(" Native ZIP64 Streaming Installer (A/B)");
   ui_print("==================================================");
 

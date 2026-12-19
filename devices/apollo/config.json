@@ -4,7 +4,8 @@
   "target_device": {
     "name": "Sony Xperia XZ2 Compact",
     "model": "Xperia XZ2 Compact",
-    "codename": "xz2c",
+    "codename": "apollo",
+    "firmware_aliases": ["xz2c"],
     "chipset": "SDM845",
     "platform": "sdm845",
     "isa_level": "armv8.2",
@@ -23,7 +24,7 @@
     "sync_boot_header_os_version": true
   },
   "build_prop_tweaks": [
-    "# === XZ2C COMPATIBILITY (LINUX 4.9 / SDM845) ===",
+    "# === APOLLO COMPATIBILITY (LINUX 4.9 / SDM845) ===",
     "ro.dalvik.vm.enable_uffd_gc=false",
     "ro.lmk.use_psi=false",
     "# === ABOUT PHONE IDENTITY (SONY XPERIA XZ2 COMPACT) ===",
@@ -44,7 +45,7 @@
     "ro.product.backcamera=19MP",
     "ro.vendor.oplus.camera.frontCamSize=5MP",
     "ro.vendor.oplus.camera.backCamSize=19MP",
-    "# === XZ2C DISPLAY (5.0\" 1080x2160 60Hz LCD) & ADRENO 630 ===",
+    "# === APOLLO DISPLAY (5.0\" 1080x2160 60Hz LCD) & ADRENO 630 ===",
     "ro.sf.lcd_density=480",
     "ro.oplus.density.fhd_default=480",
     "ro.oplus.density.qhd_default=480",
@@ -55,7 +56,7 @@
     "debug.sf.disable_client_composition_cache=0",
     "ro.surface_flinger.max_frame_buffer_acquired_buffers=3",
     "vendor.gfx.perf_hint=CL_PERF_HINT_HIGH_QCOM",
-    "# === XZ2C AUDIO ===",
+    "# === APOLLO AUDIO ===",
     "media.stagefright.audio.deep=true",
     "audio.offload.video=false",
     "ro.audio.ihaladaptervendorextension_enabled=false",
