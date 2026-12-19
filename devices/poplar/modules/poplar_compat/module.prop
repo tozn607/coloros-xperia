@@ -1,0 +1,6 @@
+id=poplar_compat
+name=Sony Xperia XZ1 (poplar) Compatibility
+version=1.0
+author=tozn
+description=MSM8998 ARMv8.0-A ISA audit, 32-bit HAL bridge, Linux 4.19 BPF, SELinux CIL, SemcCameraUI, poplar NFC, and overlays.
+order=30
