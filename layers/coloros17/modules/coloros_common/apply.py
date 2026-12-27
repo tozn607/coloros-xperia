@@ -207,6 +207,20 @@ def _patch_common_jars(sys_inner: Path, logger):
     )
 
 
+def _patch_ion_file_contexts(sys_inner: Path, logger):
+    """Restore /dev/ion -> ion_device label dropped from Android 17 plat_file_contexts."""
+    fc_path = sys_inner / "etc" / "selinux" / "plat_file_contexts"
+    if not fc_path.is_file():
+        return
+    txt = fc_path.read_text(encoding="utf-8", errors="ignore")
+    if re.search(r"^/dev/ion\s", txt, re.M):
+        logger.info("  [*] plat_file_contexts already contains /dev/ion label")
+        return
+    sep = "" if (not txt or txt.endswith("\n")) else "\n"
+    fc_path.write_text(f"{txt}{sep}/dev/ion\tu:object_r:ion_device:s0\n", encoding="utf-8")
+    logger.info("  [+] Restored /dev/ion -> u:object_r:ion_device:s0 in plat_file_contexts")
+
+
 def _disable_incompatible_services(sys_inner: Path, logger):
     """Disable OPLUS/QTI services that cause boot timeouts, lock-screen lag, or binder spam."""
     se_init = sys_inner / "system_ext" / "etc" / "init"
@@ -657,6 +671,7 @@ def apply(context):
     _patch_libcap_rust_cap_within_bound(sys_inner, logger)
     _clean_multimedia_daemon_list(sys_inner, logger)
     _patch_common_jars(sys_inner, logger)
+    _patch_ion_file_contexts(sys_inner, logger)
     _disable_incompatible_services(sys_inner, logger)
     _strip_common_oplus_features(sar_root, logger)
     _install_play_store(sar_root, base_dir, layer_dir, work_dir, bin_dir, logger)
