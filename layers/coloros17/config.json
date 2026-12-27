@@ -366,6 +366,16 @@
     "persist.log.tag.mgulk=E",
     "persist.sys.midasd.enable=0",
     "sys.oplus.minidump=off",
-    "persist.bluetooth.snooplogfilter.profiles.a2dp.enabled=false"
+    "persist.bluetooth.snooplogfilter.profiles.a2dp.enabled=false",
+    "# === DISABLE UNSUPPORTED OPLUS KERNEL FEATURES ===",
+    "persist.sys.oplus.nandswap=false",
+    "persist.sys.oplus.hybridswap_app_memcg=false",
+    "ro.oplus.osense_app_memcg=false",
+    "ro.oplus.osense.uaf_enable=false",
+    "ro.oplus.osense.uaf_key_thread_enable=false",
+    "ro.oplus.osense.uaf_multi_rtg_enable=false",
+    "ro.oplus.osense.omq_enable=false",
+    "persist.device_config.runtime_native_boot.iorap_perfetto_enable=false",
+    "persist.sys.lmk.reportkills=false"
   ]
 }

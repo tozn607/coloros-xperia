@@ -393,6 +393,9 @@ def _install_apollo_boot_compat(sys_inner: Path, logger):
         """#!/system/bin/sh
 /system/bin/sh /system/bin/neva_coloros_boot.sh
 
+# Disable cgroup v2 cached_apps_freezer on Linux 4.9 (avoids cgroup.freeze ENOENT errors)
+/system/bin/settings put global cached_apps_freezer disabled 2>/dev/null || true
+
 dens="$(/system/bin/settings get secure display_density_forced 2>/dev/null || echo "")"
 if [ "$dens" = "408" ] || [ "$dens" = "395" ]; then
     /system/bin/settings delete secure display_density_forced 2>/dev/null || true

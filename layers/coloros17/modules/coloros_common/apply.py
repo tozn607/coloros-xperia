@@ -300,6 +300,10 @@ def _disable_incompatible_services(sys_inner: Path, logger):
     disable_init_services(se_init / "horae.rc", {"horae"}, logger)
     disable_init_services(se_init / "init.oplus.debug.rc", {"readdump"}, logger)
     disable_init_services(se_init / "midasd.rc", {"midasd"}, logger)
+    nandswap_rc = sys_inner / "product" / "etc" / "init" / "init.oplus.nandswap.rc"
+    if nandswap_rc.exists() or nandswap_rc.is_symlink():
+        nandswap_rc.unlink(missing_ok=True)
+        logger.info("  [-] Removed product/etc/init/init.oplus.nandswap.rc (no hybridswap partition on Xperia)")
 
 
 def _strip_common_oplus_features(sar_root: Path, logger):

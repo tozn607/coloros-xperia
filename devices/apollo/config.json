@@ -27,6 +27,7 @@
     "# === APOLLO COMPATIBILITY (LINUX 4.9 / SDM845) ===",
     "ro.dalvik.vm.enable_uffd_gc=false",
     "ro.lmk.use_psi=false",
+    "ro.config.enable_cached_apps_freezer=false",
     "# === ABOUT PHONE IDENTITY (SONY XPERIA XZ2 COMPACT) ===",
     "ro.vendor.oplus.market.name=Sony Xperia XZ2 Compact",
     "ro.vendor.oplus.market.enname=Sony Xperia XZ2 Compact",
