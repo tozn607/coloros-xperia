@@ -21,6 +21,7 @@ coloros-xperia/
 │
 ├── engine/                                # Shared core engine
 │   ├── checkpoint.py                      # Stage checkpointing
+│   ├── compat_utils.py                    # Shared Xperia/ColorOS 17 compat steps (32-bit runtime, SELinux CIL, Sony camera, WebView/IME)
 │   ├── extractors.py                      # A/B payload.bin + A-only .new.dat.br + EROFS/EXT4 unpack
 │   ├── fs_utils.py                        # Tree merge, regex file patching, image unpack wrapper
 │   ├── isa_check.py                       # AArch64 ELF ISA scanner (armv8.0 vs armv8.2)
@@ -43,12 +44,12 @@ coloros-xperia/
     │   ├── config.json
     │   ├── neva_info.json
     │   ├── src/updater.c
-    │   └── modules/poplar_compat/ [order=30]
+    │   └── modules/poplar_compat/ [order=30]  # apply.py + linux419.py, overlays.py
     └── apollo/                            # Sony Xperia XZ2 Compact
         ├── config.json
         ├── neva_info.json
         ├── src/updater.c
-        └── modules/apollo_compat/ [order=30]  # apply.py + linux49.py, apex_ext4.py, camera.py, overlays.py
+        └── modules/apollo_compat/ [order=30]  # apply.py + linux49.py, apex_ext4.py, overlays.py
 ```
 
 ---
@@ -96,7 +97,7 @@ Discovers `layers/coloros17/modules/*` and `devices/<codename>/modules/*`:
 | **Partition / FS** | **A/B**, `system.img` = **EXT4** (`mke2fs` + `e2fsdroid`), max `8,589,934,592` bytes (8192 MiB); `vendor.img` = `1,056,714,752` bytes |
 | **Target Extraction** | `payload.bin` (`boot`, `dtbo`, `vbmeta`, `system`, `vendor`) |
 | **Vendor In-Place Patches** | Strip `fileencryption=ice` & `,avb`, add `can-swap-width-height` to HEVC/VP8/VP9 decoders, `hvdcp_opti` ubsan mul-overflow bypass, `zramsize=25%` → `zramsize=60%` |
-| **Boot Patches** | Ramdisk `fstab.qcom` (strip `fileencryption`/`avb`, `zramsize=25%->60%`), cmdline `androidboot.selinux=permissive loglevel=7 printk.devkmsg=on`, sync `os_version` & `os_patch_level` with donor `build.prop` for QTI Keymaster 3.0 |
+| **Boot Patches** | Ramdisk `fstab.qcom` (strip `fileencryption`/`avb`, `zramsize=25%->60%`), cmdline `androidboot.selinux=permissive loglevel=4`, sync `os_version` & `os_patch_level` with donor `build.prop` for QTI Keymaster 3.0 |
 | **Display / GPU** | 5.0" 1080x2160 60Hz LCD, `480` DPI, Adreno 630 (`skiaglthreaded`, `use_buffer_age=true`, `disable_client_composition_cache=0`, triple buffering) |
 | **`apollo_compat` Scope** | • ARMv8.2-A ISA audit & 32-bit Bionic runtime preservation<br>• Linux 4.9 suite: Bionic `MADV_WIPEONFORK -> MADV_NORMAL`, EROFS→EXT4 APEX conversion (`clatd` 6755, `uprobestats` strip), `/system/xinit` first-stage init + isolated `bpfloader`, `libnetd_updatable.so` (`fmt::v11 -> v12`), `service-connectivity.jar` BPF 4.9 gating, `libcutils` ashmem + `__use_memfd`, `libhwui` `F_SEAL_FUTURE_WRITE` strip, `libprocessgroup_setup` (`cpuset_v2_mode` strip), `libui` Gralloc2 bypass, `gpuservice`/`libgpuwork` eBPF no-op, `/metadata` tmpfs mount, SELinux CIL `nlmsg`/`policycaps` strip + `secilc`<br>• HWC 2.3 brightness normalization (`getBacklightFromBrightness` gamma 2.0)<br>• Raise-to-wake bridge to SOMC `pickup_gesture` (type 25) + `SoundTriggerModule` rethrow<br>• Camera (`SemcCameraUI` or `Aperture`) + 32-bit `libEGL.so` & `configstore`<br>• `ApolloDisplayOverlay.apk` (16dp corners, debounce, XZ2c lux table) & `ApolloSystemUIOverlay.apk`<br>• `neva_apollo_compat.rc` (masks `CneApp`/`IWlanService`) & `neva_apollo_boot.sh` (calls `neva_coloros_boot.sh` + SDM845 schedutil + NXP NFC SIGABRT guard) |
 | **Updater (`src/updater.c`)** | A/B EXT4 slot-aware flasher (`boot`, `system`, `vendor`, `vbmeta`) |
