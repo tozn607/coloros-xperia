@@ -62,11 +62,6 @@
     "audio.offload.video=false",
     "ro.audio.ihaladaptervendorextension_enabled=false",
     "vendor.audio.hw.aac.encoder=false",
-    "qcom.hw.aac.encoder=false",
-    "# === APOLLO NFC (SILENCE VERBOSE DONOR DEBUG LOGS) ===",
-    "log.tag.libnfc_nci=ERROR",
-    "persist.nfc.oplus_debug_enabled=false",
-    "persist.nfc.oplus_vendor_debug_enabled=false",
-    "persist.nfc.smartcard.recorder.enable=false"
+    "qcom.hw.aac.encoder=false"
   ]
 }
