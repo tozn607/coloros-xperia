@@ -411,10 +411,14 @@ for c in 0 4; do
     echo 40000 > "$gov_dir/down_rate_limit_us" 2>/dev/null || true
 done
 
-# Guard against incompatible NXP NFC HAL 5-second SIGABRT loop (no-op on working NFC)
-if [ -x /vendor/bin/hw/android.hardware.nfc-service.nxp ] && dmesg 2>/dev/null | grep -q "Service 'vendor.nfc_hal_service'.*SIGABRT"; then
-    stop vendor.nfc_hal_service 2>/dev/null || true
-    pm disable-user --user 0 com.android.nfc 2>/dev/null || true
+# Guard against incompatible Docomo (SO-05K) NXP NFC HAL crash & 1Hz INfc/default storm (no-op on working global NFC)
+if [ -x /vendor/bin/hw/android.hardware.nfc-service.nxp ]; then
+    nfc_svc="$(getprop init.svc.vendor.nfc_hal_service 2>/dev/null || echo "")"
+    if [ "$nfc_svc" != "running" ] || grep -ql "android.hardware.nfc-service.nxp" /data/tombstones/tombstone_* 2>/dev/null; then
+        stop vendor.nfc_hal_service 2>/dev/null || true
+        pm disable com.android.nfc 2>/dev/null || pm disable-user --user 0 com.android.nfc 2>/dev/null || true
+        am force-stop com.android.nfc 2>/dev/null || true
+    fi
 fi
 """,
         encoding="utf-8",
