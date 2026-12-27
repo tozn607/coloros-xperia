@@ -885,7 +885,8 @@ def _convert_erofs_apexes_to_ext4(sys_inner: Path, base_dir: Path, bin_dir: Path
     apex_files = sorted(ap for d in apex_dirs for ap in d.glob("*.apex"))
     logger.info(f"  [*] Converting EROFS APEXes in system/system_ext/product to EXT4 ({len(apex_files)} candidates)...")
     converted = 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    workers = min(8, os.cpu_count() or 4)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         futs = [
             pool.submit(
                 _convert_single_erofs_apex,

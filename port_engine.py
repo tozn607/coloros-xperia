@@ -19,6 +19,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from engine.checkpoint import CheckpointManager
@@ -304,15 +305,22 @@ class PortEngine:
                 return
 
         self.fs_dir.mkdir(parents=True, exist_ok=True)
-        for img in sorted(self.donor_part_dir.glob("*.img")):
-            part = img.stem
-            unpack_image(img, self.fs_dir / part, BIN_DIR)
-
         self.target_fs_dir.mkdir(parents=True, exist_ok=True)
+
+        jobs = []
+        for img in sorted(self.donor_part_dir.glob("*.img")):
+            jobs.append((img, self.fs_dir / img.stem))
         for part in ("system", "vendor"):
             t_img = self.target_part_dir / f"{part}.img"
             if t_img.exists():
-                unpack_image(t_img, self.target_fs_dir / part, BIN_DIR)
+                jobs.append((t_img, self.target_fs_dir / part))
+
+        workers = min(6, os.cpu_count() or 4, max(1, len(jobs)))
+        Logger.info(f"Unpacking {len(jobs)} partition image(s) with {workers} worker(s)...")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(unpack_image, img, out_dir, BIN_DIR) for img, out_dir in jobs]
+            for fut in futs:
+                fut.result()
 
         self.checkpoint.mark_done("stage_unpack_filesystems")
 
