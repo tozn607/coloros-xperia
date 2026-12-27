@@ -12,6 +12,8 @@ import shutil
 import zipfile
 from pathlib import Path
 
+from engine.patch_utils import resolve_sar_root
+
 
 def _dir_size_mb(path: Path) -> float:
     total = 0
@@ -26,20 +28,12 @@ def _dir_size_mb(path: Path) -> float:
     return total / (1024 * 1024)
 
 
-def _resolve_sar_root(fs_dir: Path) -> Path:
-    base = fs_dir / "system"
-    nested = base / "system"
-    if nested.exists() and (nested / "system").is_dir():
-        return nested
-    return base
-
-
 def apply(context):
     fs_dir = Path(context["fs_dir"])
     config = context.get("config", {})
     logger = context["logger"]
 
-    sar_root = _resolve_sar_root(fs_dir)
+    sar_root = resolve_sar_root(fs_dir)
     sys_inner = sar_root / "system"
 
     before_mb = _dir_size_mb(sar_root)

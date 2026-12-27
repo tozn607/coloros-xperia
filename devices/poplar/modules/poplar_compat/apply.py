@@ -18,9 +18,9 @@ from engine.extractors import unpack_image
 from engine.fs_utils import copy_tree_merge, patch_file_content
 from engine.isa_check import audit_and_substitute
 from engine.patch_utils import (
+    build_rro_overlay,
     drop_lines_containing,
     dt_needed_elf64,
-    find_build_tool,
     mark_service_updatable,
     resolve_sar_root,
     resolve_target_sys_inner,
@@ -265,149 +265,58 @@ def _fix_nfc_compat(sys_inner: Path, target_sys_inner: Path, logger):
 
 def _install_poplar_display_overlay(sys_inner: Path, base_dir: Path, logger):
     """Build and install static RRO PoplarDisplayOverlay.apk (16dp rounded corners + auto-brightness debounce)."""
-    aapt2 = find_build_tool("aapt2")
-    apksigner = find_build_tool("apksigner")
-    zipalign = find_build_tool("zipalign")
-    fw_res = sys_inner / "framework" / "framework-res.apk"
-    key_pk8 = base_dir / "security" / "aosp_platform.pk8"
-    cert_pem = base_dir / "security" / "aosp_platform.x509.pem"
-    if not (aapt2 and apksigner and fw_res.exists() and key_pk8.exists() and cert_pem.exists()):
-        logger.warn("  [!] Missing build-tools/framework-res/keys for PoplarDisplayOverlay; skipping.")
-        return
-
-    with tempfile.TemporaryDirectory(prefix="poplar_rro_") as td:
-        td_p = Path(td)
-        res_dir = td_p / "res" / "values"
-        res_dir.mkdir(parents=True, exist_ok=True)
-        (td_p / "AndroidManifest.xml").write_text(
-            '<?xml version="1.0" encoding="utf-8"?>\n'
-            '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n'
-            '    package="com.neva.poplar.display.overlay">\n'
-            '    <application android:hasCode="false" />\n'
-            '    <overlay android:targetPackage="android" android:isStatic="true" android:priority="100" />\n'
-            '</manifest>\n',
-            encoding="utf-8",
-        )
-        (res_dir / "dimens.xml").write_text(
-            '<?xml version="1.0" encoding="utf-8"?>\n'
-            '<resources>\n'
-            '    <dimen name="rounded_corner_radius">16dp</dimen>\n'
-            '    <dimen name="rounded_corner_radius_top">16dp</dimen>\n'
-            '    <dimen name="rounded_corner_radius_bottom">16dp</dimen>\n'
-            '</resources>\n',
-            encoding="utf-8",
-        )
-        (res_dir / "integers.xml").write_text(
-            '<?xml version="1.0" encoding="utf-8"?>\n'
-            '<resources>\n'
-            '    <integer name="config_autoBrightnessBrighteningLightDebounce">2000</integer>\n'
-            '    <integer name="config_autoBrightnessDarkeningLightDebounce">4000</integer>\n'
-            '</resources>\n',
-            encoding="utf-8",
-        )
-        compiled_zip = td_p / "res.zip"
-        unaligned_apk = td_p / "unaligned.apk"
-        aligned_apk = td_p / "aligned.apk"
-        subprocess.run(
-            [str(aapt2), "compile", "--dir", str(td_p / "res"), "-o", str(compiled_zip)],
-            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        subprocess.run(
-            [
-                str(aapt2), "link", "-I", str(fw_res),
-                "--manifest", str(td_p / "AndroidManifest.xml"),
-                "--min-sdk-version", "34", "--target-sdk-version", "37",
-                "-o", str(unaligned_apk), str(compiled_zip),
-            ],
-            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        if zipalign:
-            subprocess.run([str(zipalign), "-f", "4", str(unaligned_apk), str(aligned_apk)], check=True)
-        else:
-            shutil.copy2(unaligned_apk, aligned_apk)
-        subprocess.run(
-            [
-                str(apksigner), "sign",
-                "--key", str(key_pk8), "--cert", str(cert_pem),
-                "--v1-signing-enabled", "true", "--v2-signing-enabled", "true",
-                str(aligned_apk),
-            ],
-            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        dst_apk = sys_inner / "product" / "overlay" / "PoplarDisplayOverlay.apk"
-        dst_apk.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(aligned_apk, dst_apk)
-        dst_apk.chmod(0o644)
+    dst_apk = sys_inner / "product" / "overlay" / "PoplarDisplayOverlay.apk"
+    ok = build_rro_overlay(
+        dst_apk,
+        package_name="com.neva.poplar.display.overlay",
+        target_package="android",
+        resource_files={
+            "dimens.xml": (
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                '<resources>\n'
+                '    <dimen name="rounded_corner_radius">16dp</dimen>\n'
+                '    <dimen name="rounded_corner_radius_top">16dp</dimen>\n'
+                '    <dimen name="rounded_corner_radius_bottom">16dp</dimen>\n'
+                '</resources>\n'
+            ),
+            "integers.xml": (
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                '<resources>\n'
+                '    <integer name="config_autoBrightnessBrighteningLightDebounce">2000</integer>\n'
+                '    <integer name="config_autoBrightnessDarkeningLightDebounce">4000</integer>\n'
+                '</resources>\n'
+            ),
+        },
+        sys_inner=sys_inner,
+        base_dir=base_dir,
+        logger=logger,
+    )
+    if ok:
         logger.info("  [+] Built & installed /system/product/overlay/PoplarDisplayOverlay.apk (16dp corners + debounce)")
 
 
 def _install_poplar_systemui_overlay(sys_inner: Path, base_dir: Path, logger):
     """Build and install static RRO PoplarSystemUIOverlay.apk to trim right-side status bar padding."""
-    aapt2 = find_build_tool("aapt2")
-    apksigner = find_build_tool("apksigner")
-    zipalign = find_build_tool("zipalign")
-    fw_res = sys_inner / "framework" / "framework-res.apk"
-    sysui_apk = sys_inner / "system_ext" / "priv-app" / "SystemUI" / "SystemUI.apk"
-    key_pk8 = base_dir / "security" / "aosp_platform.pk8"
-    cert_pem = base_dir / "security" / "aosp_platform.x509.pem"
-    if not (aapt2 and apksigner and fw_res.exists() and sysui_apk.exists() and key_pk8.exists() and cert_pem.exists()):
-        logger.warn("  [!] Missing build-tools/SystemUI.apk/keys for PoplarSystemUIOverlay; skipping.")
-        return
-
-    with tempfile.TemporaryDirectory(prefix="poplar_sysui_rro_") as td:
-        td_p = Path(td)
-        res_dir = td_p / "res" / "values"
-        res_dir.mkdir(parents=True, exist_ok=True)
-        (td_p / "AndroidManifest.xml").write_text(
-            '<?xml version="1.0" encoding="utf-8"?>\n'
-            '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n'
-            '    package="com.neva.poplar.systemui.overlay">\n'
-            '    <application android:hasCode="false" />\n'
-            '    <overlay android:targetPackage="com.android.systemui" android:isStatic="true" android:priority="100" />\n'
-            '</manifest>\n',
-            encoding="utf-8",
-        )
-        (res_dir / "dimens.xml").write_text(
-            '<?xml version="1.0" encoding="utf-8"?>\n'
-            '<resources>\n'
-            '    <dimen name="oplus_status_bar_padding_end">8dp</dimen>\n'
-            '    <dimen name="oplus_status_bar_rounded_corner_distance_normal">8dp</dimen>\n'
-            '</resources>\n',
-            encoding="utf-8",
-        )
-        compiled_zip = td_p / "res.zip"
-        unaligned_apk = td_p / "unaligned.apk"
-        aligned_apk = td_p / "aligned.apk"
-        subprocess.run(
-            [str(aapt2), "compile", "--dir", str(td_p / "res"), "-o", str(compiled_zip)],
-            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        subprocess.run(
-            [
-                str(aapt2), "link", "-I", str(fw_res), "-I", str(sysui_apk),
-                "--manifest", str(td_p / "AndroidManifest.xml"),
-                "--min-sdk-version", "34", "--target-sdk-version", "37",
-                "-o", str(unaligned_apk), str(compiled_zip),
-            ],
-            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        if zipalign:
-            subprocess.run([str(zipalign), "-f", "4", str(unaligned_apk), str(aligned_apk)], check=True)
-        else:
-            shutil.copy2(unaligned_apk, aligned_apk)
-        subprocess.run(
-            [
-                str(apksigner), "sign",
-                "--key", str(key_pk8), "--cert", str(cert_pem),
-                "--v1-signing-enabled", "true", "--v2-signing-enabled", "true",
-                str(aligned_apk),
-            ],
-            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        dst_apk = sys_inner / "product" / "overlay" / "PoplarSystemUIOverlay.apk"
-        dst_apk.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(aligned_apk, dst_apk)
-        dst_apk.chmod(0o644)
+    dst_apk = sys_inner / "product" / "overlay" / "PoplarSystemUIOverlay.apk"
+    ok = build_rro_overlay(
+        dst_apk,
+        package_name="com.neva.poplar.systemui.overlay",
+        target_package="com.android.systemui",
+        resource_files={
+            "dimens.xml": (
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                '<resources>\n'
+                '    <dimen name="oplus_status_bar_padding_end">8dp</dimen>\n'
+                '    <dimen name="oplus_status_bar_rounded_corner_distance_normal">8dp</dimen>\n'
+                '</resources>\n'
+            ),
+        },
+        sys_inner=sys_inner,
+        base_dir=base_dir,
+        logger=logger,
+        extra_includes=[sys_inner / "system_ext" / "priv-app" / "SystemUI" / "SystemUI.apk"],
+    )
+    if ok:
         logger.info("  [+] Built & installed /system/product/overlay/PoplarSystemUIOverlay.apk (8dp right status bar padding)")
 
 

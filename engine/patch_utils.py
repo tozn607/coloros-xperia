@@ -13,6 +13,8 @@ import lzma
 import re
 import shutil
 import struct
+import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
@@ -581,6 +583,87 @@ def find_build_tool(name: str):
         if cand.exists():
             return cand
     return None
+
+
+def build_rro_overlay(
+    apk_out: Path,
+    package_name: str,
+    target_package: str,
+    resource_files: dict[str, str],
+    sys_inner: Path,
+    base_dir: Path,
+    logger,
+    extra_includes: list[Path] | None = None,
+    priority: int = 100,
+    min_sdk: int = 34,
+    target_sdk: int = 37,
+) -> bool:
+    """Compile, align, sign, and install a static Android RRO overlay APK."""
+    aapt2 = find_build_tool("aapt2")
+    apksigner = find_build_tool("apksigner")
+    zipalign = find_build_tool("zipalign")
+    fw_res = sys_inner / "framework" / "framework-res.apk"
+    key_pk8 = base_dir / "security" / "aosp_platform.pk8"
+    cert_pem = base_dir / "security" / "aosp_platform.x509.pem"
+    includes = [fw_res] + (list(extra_includes) if extra_includes else [])
+
+    if not (aapt2 and apksigner and key_pk8.exists() and cert_pem.exists() and all(p.exists() for p in includes)):
+        logger.warn(f"  [!] Missing build-tools/includes/keys for {apk_out.name}; skipping.")
+        return False
+
+    with tempfile.TemporaryDirectory(prefix="neva_rro_") as td:
+        td_p = Path(td)
+        res_dir = td_p / "res" / "values"
+        res_dir.mkdir(parents=True, exist_ok=True)
+        (td_p / "AndroidManifest.xml").write_text(
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n'
+            f'    package="{package_name}">\n'
+            '    <application android:hasCode="false" />\n'
+            f'    <overlay android:targetPackage="{target_package}" android:isStatic="true" android:priority="{priority}" />\n'
+            '</manifest>\n',
+            encoding="utf-8",
+        )
+        for filename, content in resource_files.items():
+            (res_dir / filename).write_text(content, encoding="utf-8")
+
+        compiled_zip = td_p / "res.zip"
+        unaligned_apk = td_p / "unaligned.apk"
+        aligned_apk = td_p / "aligned.apk"
+
+        subprocess.run(
+            [str(aapt2), "compile", "--dir", str(td_p / "res"), "-o", str(compiled_zip)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        link_cmd = [str(aapt2), "link"]
+        for inc in includes:
+            link_cmd.extend(["-I", str(inc)])
+        link_cmd.extend([
+            "--manifest", str(td_p / "AndroidManifest.xml"),
+            "--min-sdk-version", str(min_sdk),
+            "--target-sdk-version", str(target_sdk),
+            "-o", str(unaligned_apk), str(compiled_zip),
+        ])
+        subprocess.run(link_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        if zipalign:
+            subprocess.run([str(zipalign), "-f", "4", str(unaligned_apk), str(aligned_apk)], check=True)
+        else:
+            shutil.copy2(unaligned_apk, aligned_apk)
+
+        subprocess.run(
+            [
+                str(apksigner), "sign",
+                "--key", str(key_pk8), "--cert", str(cert_pem),
+                "--v1-signing-enabled", "true", "--v2-signing-enabled", "true",
+                str(aligned_apk),
+            ],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        apk_out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(aligned_apk, apk_out)
+        apk_out.chmod(0o644)
+    return True
 
 
 def install_boot_logger(

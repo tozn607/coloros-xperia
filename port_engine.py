@@ -29,6 +29,7 @@ from engine.extractors import (
     unpack_image,
 )
 from engine.logger import Logger
+from engine.patch_utils import patch_fstab_text, resolve_sar_root
 from engine.module_manager import ModuleManager
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -352,11 +353,7 @@ class PortEngine:
     # Stage 6: Repack System (EROFS or EXT4) & Patch Vendor
     # ------------------------------------------------------------------
     def _resolve_sar_root(self) -> Path:
-        base = self.fs_dir / "system"
-        nested = base / "system"
-        if nested.exists() and (nested / "system").is_dir():
-            return nested
-        return base
+        return resolve_sar_root(self.fs_dir)
 
     def build_merged_erofs_configs(self, src_dir: Path):
         """
@@ -615,10 +612,19 @@ class PortEngine:
                 return False
         return True
 
-    def _measure_tree(self, src_dir: Path):
+    def _measure_tree(self, src_dir: Path, purge_junk: bool = False):
         total_bytes = 0
         inode_count = 1
         for root, dirs, files in os.walk(src_dir, followlinks=False):
+            if purge_junk:
+                for d in list(dirs):
+                    if d == ".DS_Store" or d.startswith("._"):
+                        shutil.rmtree(Path(root) / d, ignore_errors=True)
+                        dirs.remove(d)
+                for fn in list(files):
+                    if fn == ".DS_Store" or fn.startswith("._"):
+                        (Path(root) / fn).unlink(missing_ok=True)
+                        files.remove(fn)
             inode_count += len(dirs) + len(files)
             for fn in files:
                 fp = Path(root) / fn
@@ -630,7 +636,7 @@ class PortEngine:
         return total_bytes, inode_count
 
     def _pack_ext4_system(self, src_dir: Path, raw_sys: Path, clean_fc: Path, clean_fs: Path, max_size: int):
-        content_bytes, inode_count = self._measure_tree(src_dir)
+        content_bytes, inode_count = self._measure_tree(src_dir, purge_junk=True)
         block_size = self.config["target_device"].get("block_size", 4096)
         img_size = max(content_bytes + 256 * 1024 * 1024, int(content_bytes * 1.12))
         img_size = ((img_size + block_size - 1) // block_size) * block_size
@@ -665,16 +671,6 @@ class PortEngine:
             str(total_blocks),
         ]
         subprocess.run(mke2fs_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-        # Purge any macOS .DS_Store / ._* created between config generation and e2fsdroid
-        for root, dirs, files in os.walk(src_dir, followlinks=False):
-            for d in list(dirs):
-                if d == ".DS_Store" or d.startswith("._"):
-                    shutil.rmtree(Path(root) / d, ignore_errors=True)
-                    dirs.remove(d)
-            for fn in files:
-                if fn == ".DS_Store" or fn.startswith("._"):
-                    (Path(root) / fn).unlink(missing_ok=True)
 
         e2fsdroid_cmd = [
             str(E2FSDROID_BIN),
@@ -917,23 +913,11 @@ class PortEngine:
                         fstab_rel = cand
                         break
                 if fstab_rel:
-                    txt = fstab_local.read_text(encoding="utf-8", errors="ignore")
-                    if fs_type == "erofs" and "erofs" not in txt:
-                        erofs_line = "/dev/block/by-name/system                                    /system                   erofs   ro                                                                                                   wait,first_stage_mount"
-                        new_lines = []
-                        inserted = False
-                        for ln in txt.splitlines():
-                            if not inserted and "/dev/block/by-name/system" in ln and "/system" in ln and "ext4" in ln:
-                                new_lines.append(erofs_line)
-                                inserted = True
-                            new_lines.append(ln)
-                        txt = "\n".join(new_lines) + "\n"
-                    txt = re.sub(r",?fileencryption=[^, \t\r\n]+", "", txt)
-                    txt = re.sub(r",?avb(?:=[^, \t\r\n]+)?", "", txt)
-                    txt = re.sub(r",,+", ",", txt)
-                    txt = re.sub(r",([ \t])", r"\1", txt)
-                    if zram_cfg and zram_cfg.get("from") and zram_cfg.get("to"):
-                        txt = txt.replace(f"zramsize={zram_cfg['from']}", f"zramsize={zram_cfg['to']}")
+                    txt = patch_fstab_text(
+                        fstab_local.read_text(encoding="utf-8", errors="ignore"),
+                        fs_type=fs_type,
+                        zram_patch=zram_cfg,
+                    )
                     fstab_local.write_text(txt, encoding="utf-8")
                     subprocess.run(
                         [str(MAGISKBOOT_BIN), "cpio", str(ramdisk_cpio), f"add 0644 {fstab_rel} {fstab_local}"],
