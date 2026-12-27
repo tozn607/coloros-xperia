@@ -243,6 +243,7 @@ def _patch_common_jars(sys_inner: Path, logger):
         ("Lcom/android/server/am/AppErrorsExtImpl;", "notifyZygoteProcessAppCrashed"): bytes.fromhex("0e00"),
         ("Lcom/android/server/display/color/ColorDisplayServiceExtImpl;", "setColorModeExt"): bytes.fromhex("0e00"),
         ("Lcom/android/server/display/color/feature/OplusFeatureColorMode;", "updateColorMode"): bytes.fromhex("0e00"),
+        ("Lcom/android/server/display/DisplayManagerServiceExtImpl;", "enterDCAndLowBrightnessModeLocked"): bytes.fromhex("0e00"),
     }
     patch_jar_methods(sys_inner / "framework" / "oplus-services.jar", oplus_svc_patches, logger)
 
@@ -263,6 +264,7 @@ def _patch_common_jars(sys_inner: Path, logger):
         {
             ("Landroid/hardware/face/OplusFaceManager$1;", "create"): bytes.fromhex("12001100"),
             ("Landroid/hardware/face/OplusFaceManager;", "getLockoutAttemptDeadline"): bytes.fromhex("160000001000"),
+            ("Lcom/oplus/util/OplusStatisticsImpl$FrameworkEventRuleCache;", "shouldDrop"): bytes.fromhex("12000f00"),
         },
         logger,
     )
