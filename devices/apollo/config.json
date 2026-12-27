@@ -20,7 +20,7 @@
     "vendor_patches": [
       "hvdcp_opti_ubsan"
     ],
-    "boot_cmdline_extra": "loglevel=7 printk.devkmsg=on",
+    "boot_cmdline_extra": "loglevel=4",
     "sync_boot_header_os_version": true
   },
   "build_prop_tweaks": [

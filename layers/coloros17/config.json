@@ -383,6 +383,10 @@
     "ro.oplus.osense.uaf_multi_rtg_enable=false",
     "ro.oplus.osense.omq_enable=false",
     "persist.device_config.runtime_native_boot.iorap_perfetto_enable=false",
-    "persist.sys.lmk.reportkills=false"
+    "persist.sys.lmk.reportkills=false",
+    "# === ART / DEX2OAT THREAD CAPS (REDUCE THERMAL THROTTLING & JANK) ===",
+    "dalvik.vm.dex2oat-threads=4",
+    "dalvik.vm.background-dex2oat-threads=2",
+    "dalvik.vm.image-dex2oat-threads=4"
   ]
 }

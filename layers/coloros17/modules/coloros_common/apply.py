@@ -643,6 +643,11 @@ def _install_common_boot_script(sys_inner: Path, logger):
         """#!/system/bin/sh
 # Shared ColorOS 17 post-boot helper (called by device boot compat script)
 
+# Tune Linux VM for zRAM-only 4GB RAM devices (avoid wasted readahead latency)
+echo 100 > /proc/sys/vm/swappiness 2>/dev/null || true
+echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
+echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
+
 # Ensure GMS / GSF / Play Store stay enabled and unrestricted for Google login
 pm enable com.google.android.gms 2>/dev/null || true
 pm enable com.google.android.gsf 2>/dev/null || true
