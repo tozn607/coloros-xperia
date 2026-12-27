@@ -2,7 +2,7 @@
 """
 ColorOS 17 Common Donor Compatibility Module (order=25)
 Applies shared OnePlus Ace 3 (ColorOS 17) patches independent of target Sony device:
-- ELF/HAL no-ops (liboplusbindermonitor, libdmabufheap, OplusPerformanceController, lib_inputflingerEx, libupdateprof, libavenhancements)
+- ELF/HAL no-ops (liboplusbindermonitor, libdmabufheap, OplusPerformanceController, lib_inputflingerEx, libupdateprof, libavenhancements, libcap_rust)
 - Multimedia_Daemon_List.xml VPP/audioBoost cleanup
 - Shared JAR/DEX patches (oplus-services, oplus-wifi-service, framework, oplus-framework, services)
 - Incompatible OPLUS/QTI init service disables (horae, theia, readdump, midasd, etc.)
@@ -104,6 +104,27 @@ def _patch_avenhancements_vpp(sys_inner: Path, logger):
         so_path = sys_inner / rel_path
         if so_path.exists():
             patch_elf_symbol_ret0(so_path, sym_name, logger, "ExtendedACodec::setupOmxVpp")
+
+
+def _patch_libcap_rust_cap_within_bound(sys_inner: Path, logger):
+    """Treat cap_get_bound() == -1 (EINVAL) as Ok(false) for <5.8 kernels lacking CAP_PERFMON/CAP_BPF/CAP_CHECKPOINT_RESTORE."""
+    so_path = sys_inner / "lib64" / "libcap_rust.dylib.so"
+    if not so_path.exists() or so_path.is_symlink():
+        return
+    # cmn w0, #1; b.eq #36; cmp w0, #0; mov w19, #7; cset w0, gt; orr x0, x19, x0, lsl #32
+    old = bytes.fromhex("1f040031200100541f000071f3008052e0d79f1a608200aa")
+    # NOP the b.eq #36 so -1 falls through to cmp w0, #0; cset w0, gt -> Ok(false)
+    new = bytes.fromhex("1f0400311f2003d51f000071f3008052e0d79f1a608200aa")
+    data = so_path.read_bytes()
+    if new in data and old not in data:
+        logger.info("  [*] libcap_rust.dylib.so cap_within_bound already patched")
+        return
+    hits = data.count(old)
+    if hits == 1:
+        so_path.write_bytes(data.replace(old, new, 1))
+        logger.info("  [+] Patched libcap_rust.dylib.so cap_within_bound (treat EINVAL as Ok(false) for <5.8 kernels)")
+    else:
+        logger.warn(f"  [!] Expected 1 cap_within_bound pattern in libcap_rust.dylib.so, found {hits}")
 
 
 def _clean_multimedia_daemon_list(sys_inner: Path, logger):
@@ -633,6 +654,7 @@ def apply(context):
     _patch_inputflinger_ex(sys_inner, logger)
     _patch_qti_updateprof(sys_inner, logger)
     _patch_avenhancements_vpp(sys_inner, logger)
+    _patch_libcap_rust_cap_within_bound(sys_inner, logger)
     _clean_multimedia_daemon_list(sys_inner, logger)
     _patch_common_jars(sys_inner, logger)
     _disable_incompatible_services(sys_inner, logger)
