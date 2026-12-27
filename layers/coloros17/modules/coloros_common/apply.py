@@ -2,7 +2,7 @@
 """
 ColorOS 17 Common Donor Compatibility Module (order=25)
 Applies shared OnePlus Ace 3 (ColorOS 17) patches independent of target Sony device:
-- ELF/HAL no-ops (liboplusbindermonitor, libdmabufheap, OplusPerformanceController, lib_inputflingerEx, libupdateprof, libavenhancements, libcap_rust)
+- ELF/HAL no-ops (liboplusbindermonitor, libdmabufheap, OplusPerformanceController, lib_inputflingerEx, libupdateprof, libavenhancements, libcap_rust, libqti-perfd-client_system)
 - Multimedia_Daemon_List.xml VPP/audioBoost cleanup
 - Shared JAR/DEX patches (oplus-services, oplus-wifi-service, framework, oplus-framework, services)
 - Incompatible OPLUS/QTI init service disables (horae, theia, readdump, midasd, etc.)
@@ -104,6 +104,40 @@ def _patch_avenhancements_vpp(sys_inner: Path, logger):
         so_path = sys_inner / rel_path
         if so_path.exists():
             patch_elf_symbol_ret0(so_path, sym_name, logger, "ExtendedACodec::setupOmxVpp")
+
+
+def _patch_qti_perfd_client(sys_inner: Path, logger):
+    """Short-circuit libqti-perfd-client_system.so AIDL/HIDL probes to eliminate IPerf/default servicemanager spam."""
+    so_path = sys_inner / "system_ext" / "lib64" / "libqti-perfd-client_system.so"
+    if not so_path.exists() or so_path.is_symlink():
+        return
+    data = so_path.read_bytes()
+    patches = [
+        (
+            "isHalTypeAidl->true",
+            bytes.fromhex("3f2303d5ff0302d1fd7b06a9f33b00f9fd830191730000d0"),
+            bytes.fromhex("20008052c0035fd6fd7b06a9f33b00f9fd830191730000d0"),
+        ),
+        (
+            "getPerfAidlService->false",
+            bytes.fromhex("3f2303d5ffc302d1fd7b08a9f65709a9f44f0aa9fd030291"),
+            bytes.fromhex("00008052c0035fd6fd7b08a9f65709a9f44f0aa9fd030291"),
+        ),
+    ]
+    changed = 0
+    for label, old, new in patches:
+        if new in data and old not in data:
+            logger.info(f"  [*] libqti-perfd-client_system.so {label} already patched")
+            continue
+        hits = data.count(old)
+        if hits == 1:
+            data = data.replace(old, new, 1)
+            changed += 1
+            logger.info(f"  [+] Patched libqti-perfd-client_system.so ({label})")
+        else:
+            logger.warn(f"  [!] Expected 1 {label} pattern in libqti-perfd-client_system.so, found {hits}")
+    if changed:
+        so_path.write_bytes(data)
 
 
 def _patch_libcap_rust_cap_within_bound(sys_inner: Path, logger):
@@ -668,6 +702,7 @@ def apply(context):
     _patch_inputflinger_ex(sys_inner, logger)
     _patch_qti_updateprof(sys_inner, logger)
     _patch_avenhancements_vpp(sys_inner, logger)
+    _patch_qti_perfd_client(sys_inner, logger)
     _patch_libcap_rust_cap_within_bound(sys_inner, logger)
     _clean_multimedia_daemon_list(sys_inner, logger)
     _patch_common_jars(sys_inner, logger)
