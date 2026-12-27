@@ -2,14 +2,18 @@
 """EROFS -> EXT4 APEX payload converter for Sony Xperia XZ2 Compact (apollo / Linux 4.9)."""
 
 import os
-import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from devices.apollo.modules.apollo_compat.linux49 import (
+    _patch_bionic_file,
+    _patch_service_connectivity_jar,
+)
 from engine.extractors import unpack_image
 from engine.patch_utils import find_build_tool
 

@@ -2,17 +2,151 @@
 """Linux 4.9 compatibility patches for Sony Xperia XZ2 Compact (apollo / sdm845)."""
 
 import os
-import re
 import shutil
+import tempfile
 import zipfile
 from pathlib import Path
 
+from engine.extractors import unpack_image
+from engine.fs_utils import copy_tree_merge
 from engine.patch_utils import (
-    dex_resolve,
     dt_needed_elf64,
     patch_elf_symbol_ret0,
     patch_jar_methods,
 )
+
+
+def _port_apollo_bpf_stack(sys_inner: Path, target_sys_inner: Path, bin_dir: Path, logger) -> bool:
+    """Port Linux 4.9 uprobestats APEX, netbpfload + BPF objects, bpfloader, & /system/etc/bpf."""
+    apex_dir = sys_inner / "apex"
+    target_uprobestats = target_sys_inner / "apex" / "com.android.uprobestats.capex"
+    if target_uprobestats.exists():
+        for old_ap in apex_dir.glob("com.*uprobestats*"):
+            old_ap.unlink(missing_ok=True)
+        with zipfile.ZipFile(target_uprobestats, "r") as z:
+            if "original_apex" in z.namelist():
+                dst_ap = apex_dir / "com.android.uprobestats.apex"
+                dst_ap.write_bytes(z.read("original_apex"))
+                dst_ap.chmod(0o644)
+                logger.info("  [+] Ported apollo 4.9-compatible com.android.uprobestats.apex")
+            else:
+                shutil.copy2(target_uprobestats, apex_dir / "com.android.uprobestats.capex")
+                logger.info("  [+] Ported apollo 4.9-compatible com.android.uprobestats.capex")
+    else:
+        logger.info("  [+] Keeping donor com.android.uprobestats.apex (uprobestatsbpfload/bpf will be stripped during EXT4 conversion)")
+
+    target_tethering = target_sys_inner / "apex" / "com.android.tethering.capex"
+    if target_tethering.exists():
+        has_mainline_bpf = False
+        with tempfile.TemporaryDirectory(prefix="apollo_teth_") as td:
+            td_p = Path(td)
+            with zipfile.ZipFile(target_tethering) as z:
+                if "original_apex" in z.namelist():
+                    orig = td_p / "orig.apex"
+                    orig.write_bytes(z.read("original_apex"))
+                    with zipfile.ZipFile(orig) as z2:
+                        payload_bytes = z2.read("apex_payload.img")
+                else:
+                    payload_bytes = z.read("apex_payload.img")
+            pay = td_p / "payload.img"
+            pay.write_bytes(payload_bytes)
+            unpacked = td_p / "unpacked"
+            unpack_image(pay, unpacked, bin_dir)
+
+            src_nbpf = unpacked / "bin" / "netbpfload"
+            if src_nbpf.exists():
+                dst_nbpf = sys_inner / "bin" / "netbpfload"
+                shutil.copy2(src_nbpf, dst_nbpf)
+                dst_nbpf.chmod(0o755)
+                logger.info("  [+] Ported apollo 4.9-compatible /system/bin/netbpfload")
+
+            src_bpf_mainline = unpacked / "etc" / "bpf" / "mainline"
+            src_bpf_dir = unpacked / "etc" / "bpf"
+            if src_bpf_mainline.exists():
+                has_mainline_bpf = True
+                dst_bpf_teth = sys_inner / "etc" / "bpf_tethering"
+                shutil.rmtree(dst_bpf_teth, ignore_errors=True)
+                copy_tree_merge(src_bpf_mainline, dst_bpf_teth, overwrite=True)
+                for obj in dst_bpf_teth.glob("*.o"):
+                    obj.chmod(0o644)
+                logger.info("  [+] Ported apollo 4.9-compatible /system/etc/bpf_tethering/*.o (mainline)")
+            elif src_bpf_dir.exists():
+                dst_bpf_teth = sys_inner / "etc" / "bpf_tethering"
+                shutil.rmtree(dst_bpf_teth, ignore_errors=True)
+                copy_tree_merge(src_bpf_dir, dst_bpf_teth, overwrite=True)
+                for obj in dst_bpf_teth.rglob("*.o"):
+                    obj.chmod(0o644)
+                logger.info("  [+] Ported apollo 4.9-compatible /system/etc/bpf_tethering/ (full etc/bpf)")
+
+            src_netd_upd = unpacked / "lib64" / "libnetd_updatable.so"
+            if src_netd_upd.exists():
+                dst_netd_dir = sys_inner / "lib64" / "apollo_tethering"
+                dst_netd_dir.mkdir(parents=True, exist_ok=True)
+                dst_netd_upd = dst_netd_dir / "libnetd_updatable.so"
+                upd_bytes = src_netd_upd.read_bytes()
+                old_fmt = b"_ZN3fmt3v117vformatENS0_17basic_string_viewIcEENS0_17basic_format_argsINS0_7contextEEE\x00"
+                new_fmt = b"_ZN3fmt3v127vformatENS0_17basic_string_viewIcEENS0_17basic_format_argsINS0_7contextEEE\x00"
+                assert len(old_fmt) == len(new_fmt)
+                if old_fmt in upd_bytes:
+                    upd_bytes = upd_bytes.replace(old_fmt, new_fmt)
+                    dst_netd_upd.write_bytes(upd_bytes)
+                    dst_netd_upd.chmod(0o644)
+                    logger.info("  [+] Ported apollo 4.9-compatible /system/lib64/apollo_tethering/libnetd_updatable.so (fmt::v11 -> v12)")
+                elif new_fmt in upd_bytes:
+                    dst_netd_upd.write_bytes(upd_bytes)
+                    dst_netd_upd.chmod(0o644)
+                    logger.info("  [+] Ported apollo 4.9-compatible /system/lib64/apollo_tethering/libnetd_updatable.so")
+                else:
+                    raise RuntimeError("Expected fmt::v11::vformat symbol in apollo libnetd_updatable.so")
+
+        nbpf_rc = sys_inner / "etc" / "init" / "netbpfload.rc"
+        if nbpf_rc.exists():
+            rc_txt = nbpf_rc.read_text(encoding="utf-8", errors="ignore")
+            if "netbpfload_apollo" not in rc_txt:
+                if "    exec_start bpfloader" not in rc_txt:
+                    logger.error("  [-] Expected '    exec_start bpfloader' in netbpfload.rc")
+                    return False
+                bpf_mount_target = "/apex/com.android.tethering/etc/bpf/mainline" if has_mainline_bpf else "/apex/com.android.tethering/etc/bpf"
+                rc_txt = rc_txt.replace(
+                    "    exec_start bpfloader",
+                    "    mount none /system/bin/netbpfload /apex/com.android.tethering/bin/netbpfload bind\n"
+                    f"    mount none /system/etc/bpf_tethering {bpf_mount_target} bind\n"
+                    "    mount none /system/lib64/apollo_tethering/libnetd_updatable.so /apex/com.android.tethering/lib64/libnetd_updatable.so bind\n"
+                    "    exec_start netbpfload_apollo",
+                    1,
+                )
+                if not rc_txt.endswith("\n"):
+                    rc_txt += "\n"
+                rc_txt += (
+                    "\nservice netbpfload_apollo /system/bin/netbpfload\n"
+                    "    disabled\n"
+                    "    capabilities CHOWN SYS_ADMIN NET_ADMIN SYSLOG\n"
+                    "    group root graphics network_stack net_admin net_bw_acct net_bw_stats net_raw system\n"
+                    "    user root\n"
+                    "    seclabel u:r:bpfloader:s0\n"
+                    "    file /dev/kmsg w\n"
+                    "    rlimit memlock 1073741824 1073741824\n"
+                    "    oneshot\n"
+                    "    updatable\n"
+                    "    reboot_on_failure reboot,bpfloader-failed\n"
+                )
+                nbpf_rc.write_text(rc_txt, encoding="utf-8")
+                logger.info(f"  [+] Patched /system/etc/init/netbpfload.rc for netbpfload_apollo ({bpf_mount_target})")
+
+    target_bpfloader = target_sys_inner / "bin" / "bpfloader"
+    if target_bpfloader.exists():
+        shutil.copy2(target_bpfloader, sys_inner / "bin" / "bpfloader")
+        (sys_inner / "bin" / "bpfloader").chmod(0o755)
+        logger.info("  [+] Ported apollo 4.9-compatible /system/bin/bpfloader")
+
+    target_bpf = target_sys_inner / "etc" / "bpf"
+    if target_bpf.exists():
+        dst_bpf = sys_inner / "etc" / "bpf"
+        shutil.rmtree(dst_bpf, ignore_errors=True)
+        copy_tree_merge(target_bpf, dst_bpf, overwrite=True)
+        logger.info("  [+] Ported apollo 4.9-compatible /system/etc/bpf")
+
+    return True
 
 
 def _patch_service_connectivity_jar(jar_path: Path, logger):
