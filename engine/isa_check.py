@@ -12,6 +12,7 @@ and Bionic libc.so/linker64 use IFUNC dispatch for SVE/MOPS memcpy/strlen.
 
 import os
 import struct
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -107,17 +108,33 @@ def scan_elf_features(path: Path, isa_level: str = "armv8.0") -> Optional[Set[st
                     segments.append((offset + pad, filesz - pad))
 
             features: Set[str] = set()
+            remaining: List[Tuple[str, Tuple[Tuple[int, int], ...]]] = list(patterns_map.items())
             for offset, length in segments:
+                if not remaining:
+                    break
                 file.seek(offset)
                 rem = length - (length % 4)
-                while rem > 0:
+                while rem > 0 and remaining:
                     chunk = file.read(min(rem, 1024 * 1024))
                     if not chunk:
                         return None
-                    for (word,) in struct.iter_unpack("<I", chunk):
-                        for feat, patterns in patterns_map.items():
-                            if feat not in features and any((word & mask) == val for mask, val in patterns):
-                                features.add(feat)
+                    view = memoryview(chunk).cast("I")
+                    # Iterate each active feature across the chunk so matched features are pruned early
+                    still_remaining: List[Tuple[str, Tuple[Tuple[int, int], ...]]] = []
+                    for feat, patterns in remaining:
+                        matched = False
+                        for mask, val in patterns:
+                            for word in view:
+                                if (word & mask) == val:
+                                    matched = True
+                                    break
+                            if matched:
+                                break
+                        if matched:
+                            features.add(feat)
+                        else:
+                            still_remaining.append((feat, patterns))
+                    remaining = still_remaining
                     rem -= len(chunk)
             return features
     except (OSError, struct.error):
@@ -140,16 +157,25 @@ def audit_and_substitute(
     flagged: List[str] = []
     unresolved: List[str] = []
 
+    candidates: List[Tuple[str, Path]] = []
     for rel in rel_paths:
         src = system_root / rel
         if not src.exists() or src.is_symlink() or not src.is_file():
             continue
         if src.name in IFUNC_DISPATCH_BINARIES:
             continue
-        feats = scan_elf_features(src, isa_level=isa_level)
+        candidates.append((rel, src))
+
+    if not candidates:
+        return flagged, unresolved
+
+    workers = min(8, os.cpu_count() or 4, len(candidates))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda item: (item[0], scan_elf_features(item[1], isa_level=isa_level)), candidates))
+
+    for rel, feats in results:
         if not feats:
             continue
-
         feat_str = ", ".join(sorted(feats))
         unresolved.append(f"{rel} ({feat_str})")
         logger.warn(f"  [ISA] {rel} contains {feat_str} instructions (verify if runtime-guarded)")
