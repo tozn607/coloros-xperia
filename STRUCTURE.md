@@ -48,7 +48,7 @@ coloros-xperia/
         ├── config.json
         ├── neva_info.json
         ├── src/updater.c
-        └── modules/apollo_compat/ [order=30]
+        └── modules/apollo_compat/ [order=30]  # apply.py + linux49.py, apex_ext4.py, camera.py, overlays.py
 ```
 
 ---
