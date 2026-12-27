@@ -21,6 +21,16 @@ from typing import List, Optional, Set, Tuple
 from engine.ext4 import extract_ext4
 from engine.logger import Logger
 
+try:
+    from compression import zstd as _py_zstd  # Python 3.14+ stdlib
+except ImportError:
+    _py_zstd = None
+
+try:
+    import zstandard as _zstandard  # Optional third-party package
+except ImportError:
+    _zstandard = None
+
 PAYLOAD_MAGIC = b"CrAU"
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 BZ2_MAGIC = b"BZh"
@@ -151,6 +161,16 @@ def _get_zip_entry_offset(zip_path: Path, entry_name: str) -> Tuple[int, int]:
 
 
 def _zstd_decompress(data: bytes, zstd_bin: Path) -> bytes:
+    if _py_zstd is not None:
+        try:
+            return _py_zstd.decompress(data)
+        except Exception:
+            pass
+    if _zstandard is not None:
+        try:
+            return _zstandard.ZstdDecompressor().decompress(data)
+        except Exception:
+            pass
     res = subprocess.run([str(zstd_bin), "-dc", "--no-check"], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if res.returncode != 0:
         raise RuntimeError(f"zstd decompression failed: {res.stderr.decode('utf-8', 'replace')}")
