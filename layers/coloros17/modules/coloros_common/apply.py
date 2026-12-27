@@ -2,7 +2,7 @@
 """
 ColorOS 17 Common Donor Compatibility Module (order=25)
 Applies shared OnePlus Ace 3 (ColorOS 17) patches independent of target Sony device:
-- ELF/HAL no-ops (liboplusbindermonitor, libdmabufheap, OplusPerformanceController, lib_inputflingerEx, libupdateprof, libavenhancements, libcap_rust, libqti-perfd-client_system)
+- ELF/HAL no-ops (liboplusbindermonitor, libdmabufheap, OplusPerformanceController, lib_inputflingerEx, libupdateprof, libavenhancements, libcap_rust, libqti-perfd-client_system, liboplusNetd, servicemanager BinderStats)
 - Multimedia_Daemon_List.xml VPP/audioBoost cleanup
 - Shared JAR/DEX patches (oplus-services, oplus-wifi-service, framework, oplus-framework, services)
 - Incompatible OPLUS/QTI init service disables (horae, theia, readdump, midasd, etc.)
@@ -138,6 +138,39 @@ def _patch_qti_perfd_client(sys_inner: Path, logger):
             logger.warn(f"  [!] Expected 1 {label} pattern in libqti-perfd-client_system.so, found {hits}")
     if changed:
         so_path.write_bytes(data)
+
+
+def _patch_oplus_netd_and_servicemanager(sys_inner: Path, logger):
+    """Silence liboplusNetd parseCmd dlopen spam and servicemanager BinderStats probe errors."""
+    targets = [
+        (
+            sys_inner / "system_ext" / "lib64" / "liboplusNetd.so",
+            "liboplusNetd.so oplusNetdCmdParse",
+            # cbz x8, #40 -> cbz x8, #152 (skip missing OPLUS_NETD log, return Status::ok())
+            bytes.fromhex("080000b008bd45f9080140f9480100b4080000b0"),
+            bytes.fromhex("080000b008bd45f9080140f9c80400b4080000b0"),
+        ),
+        (
+            sys_inner / "bin" / "servicemanager",
+            "servicemanager initBinderStats",
+            # b.ne #500 -> b #500 (skip BinderStats fd probe, jump directly to ret)
+            bytes.fromhex("082040391f050071a10f00543f2303d5ff8301d1fd7b03a9"),
+            bytes.fromhex("082040391f0500717d0000143f2303d5ff8301d1fd7b03a9"),
+        ),
+    ]
+    for path, label, old, new in targets:
+        if not path.exists() or path.is_symlink():
+            continue
+        data = path.read_bytes()
+        if new in data and old not in data:
+            logger.info(f"  [*] {label} already patched")
+            continue
+        hits = data.count(old)
+        if hits == 1:
+            path.write_bytes(data.replace(old, new, 1))
+            logger.info(f"  [+] Patched {label}")
+        else:
+            logger.warn(f"  [!] Expected 1 pattern in {label}, found {hits}")
 
 
 def _patch_libcap_rust_cap_within_bound(sys_inner: Path, logger):
@@ -703,6 +736,7 @@ def apply(context):
     _patch_qti_updateprof(sys_inner, logger)
     _patch_avenhancements_vpp(sys_inner, logger)
     _patch_qti_perfd_client(sys_inner, logger)
+    _patch_oplus_netd_and_servicemanager(sys_inner, logger)
     _patch_libcap_rust_cap_within_bound(sys_inner, logger)
     _clean_multimedia_daemon_list(sys_inner, logger)
     _patch_common_jars(sys_inner, logger)
