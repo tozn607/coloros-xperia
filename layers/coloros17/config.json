@@ -149,9 +149,16 @@
       "priv-app/DRS*",
       "priv-app/OpenID*",
       "priv-app/SceneService*",
-      "priv-app/GlobalSearch*"
+      "priv-app/GlobalSearch*",
+      "priv-app/AIUnit*",
+      "priv-app/LinktoWindows*",
+      "priv-app/DeviceIntegrationService*",
+      "priv-app/FindMyPhone*",
+      "priv-app/RemoteGuardService*",
+      "priv-app/Metis*"
     ],
     "system": [
+      "app/CrossDeviceServiceBroker*",
       "priv-app/LocalTransport*",
       "priv-app/ONS*",
       "priv-app/Tag*"
