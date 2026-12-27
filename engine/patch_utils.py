@@ -600,6 +600,28 @@ def install_boot_logger(
         )
         logger.info("  [+] Installed /system/etc/fstab.qcom (no avb / fileencryption=ice)")
 
+    bin_dir = sys_inner / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    bootlog_sh = bin_dir / "neva_bootlog.sh"
+    bootlog_sh.write_text(
+        """#!/system/bin/sh
+rm -f /data/neva/boot.log
+/system/bin/logcat -b all -v threadtime -f /data/neva/boot.log &
+lc_pid=$!
+while true; do
+    /system/bin/dmesg > /data/neva/dmesg.txt 2>/dev/null || true
+    /system/bin/getprop > /data/neva/props.txt 2>/dev/null || true
+    if [ "$(/system/bin/getprop sys.boot_completed)" = "1" ]; then
+        kill "$lc_pid" 2>/dev/null || true
+        break
+    fi
+    /system/bin/sleep 2 || break
+done
+""",
+        encoding="utf-8",
+    )
+    bootlog_sh.chmod(0o755)
+
     init_dir = sys_inner / "etc" / "init"
     init_dir.mkdir(parents=True, exist_ok=True)
     rc_path = init_dir / "neva_bootlog.rc"
@@ -611,7 +633,7 @@ on post-fs-data
 on property:sys.boot_completed=1
     stop neva_bootlog
 
-service neva_bootlog /system/bin/sh -c "rm -f /data/neva/boot.log; /system/bin/logcat -b all -v threadtime -f /data/neva/boot.log & lc_pid=$!; while true; do /system/bin/dmesg > /data/neva/dmesg.txt 2>/dev/null; /system/bin/getprop > /data/neva/props.txt; if [ \\"$(/system/bin/getprop sys.boot_completed)\\" = \\"1\\" ]; then kill $lc_pid 2>/dev/null; break; fi; /system/bin/sleep 2 || break; done"
+service neva_bootlog /system/bin/sh /system/bin/neva_bootlog.sh
     user shell
     group shell log readproc system
     seclabel u:r:shell:s0
@@ -619,4 +641,4 @@ service neva_bootlog /system/bin/sh -c "rm -f /data/neva/boot.log; /system/bin/l
     oneshot
 """
     rc_path.write_text(rc_content, encoding="utf-8")
-    logger.info("  [+] Installed /system/etc/init/neva_bootlog.rc -> /data/neva/boot.log")
+    logger.info("  [+] Installed /system/etc/init/neva_bootlog.rc + /system/bin/neva_bootlog.sh -> /data/neva/boot.log")
