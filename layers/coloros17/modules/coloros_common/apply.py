@@ -2,7 +2,7 @@
 """
 ColorOS 17 Common Donor Compatibility Module (order=25)
 Applies shared OnePlus Ace 3 (ColorOS 17) patches independent of target Sony device:
-- ELF/HAL no-ops (liboplusbindermonitor, libdmabufheap, OplusPerformanceController, lib_inputflingerEx, libupdateprof, libavenhancements, libcap_rust, libqti-perfd-client_system, liboplusNetd, servicemanager BinderStats)
+- ELF/HAL no-ops (liboplusbindermonitor, libdmabufheap, OplusPerformanceController, lib_inputflingerEx, libupdateprof, libavenhancements, libcap_rust, libqti-perfd-client_system, liboplus-uah-client, liboplusNetd, servicemanager BinderStats)
 - Multimedia_Daemon_List.xml VPP/audioBoost cleanup
 - Shared JAR/DEX patches (oplus-services, oplus-wifi-service, framework, oplus-framework, services)
 - Incompatible OPLUS/QTI init service disables (horae, theia, readdump, midasd, etc.)
@@ -136,6 +136,40 @@ def _patch_qti_perfd_client(sys_inner: Path, logger):
             logger.info(f"  [+] Patched libqti-perfd-client_system.so ({label})")
         else:
             logger.warn(f"  [!] Expected 1 {label} pattern in libqti-perfd-client_system.so, found {hits}")
+    if changed:
+        so_path.write_bytes(data)
+
+
+def _patch_oplus_uah_client(sys_inner: Path, logger):
+    """Short-circuit liboplus-uah-client.so missing URCC HAL lookups (void urcc_get_hal + int uah_get_urcc_hal)."""
+    so_path = sys_inner / "system_ext" / "lib64" / "liboplus-uah-client.so"
+    if not so_path.exists() or so_path.is_symlink():
+        return
+    data = so_path.read_bytes()
+    patches = [
+        (
+            "urcc_get_hal->ret",
+            bytes.fromhex("3f2303d5ffc301d1fd7b03a9f72300f9f65705a9f44f06a9fdc300911f2003d5f3940d10"),
+            bytes.fromhex("c0035fd6ffc301d1fd7b03a9f72300f9f65705a9f44f06a9fdc300911f2003d5f3940d10"),
+        ),
+        (
+            "uah_get_urcc_hal->-1",
+            bytes.fromhex("3f2303d5ff8301d1fd7b02a9f71b00f9f65704a9f44f05a9fd8300911f2003d5336c0710"),
+            bytes.fromhex("00008012c0035fd6fd7b02a9f71b00f9f65704a9f44f05a9fd8300911f2003d5336c0710"),
+        ),
+    ]
+    changed = 0
+    for label, old, new in patches:
+        if new in data and old not in data:
+            logger.info(f"  [*] liboplus-uah-client.so {label} already patched")
+            continue
+        hits = data.count(old)
+        if hits == 1:
+            data = data.replace(old, new, 1)
+            changed += 1
+            logger.info(f"  [+] Patched liboplus-uah-client.so ({label})")
+        else:
+            logger.warn(f"  [!] Expected 1 {label} pattern in liboplus-uah-client.so, found {hits}")
     if changed:
         so_path.write_bytes(data)
 
@@ -759,6 +793,7 @@ def apply(context):
     _patch_qti_updateprof(sys_inner, logger)
     _patch_avenhancements_vpp(sys_inner, logger)
     _patch_qti_perfd_client(sys_inner, logger)
+    _patch_oplus_uah_client(sys_inner, logger)
     _patch_oplus_netd_and_servicemanager(sys_inner, logger)
     _patch_libcap_rust_cap_within_bound(sys_inner, logger)
     _clean_multimedia_daemon_list(sys_inner, logger)
