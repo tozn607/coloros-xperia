@@ -57,31 +57,34 @@ fi
     empty_dir.mkdir(parents=True, exist_ok=True)
     empty_dir.chmod(0o755)
 
+    stune_lines = [
+        "    # Restore /dev/stune cgroup hierarchy for LineageOS Power HAL (libperfmgr) on Linux 4.9",
+        "    # Note: Linux 4.9 schedtune allows 8 cgroups total (root + audio-app + 6 below)",
+        "    chown system system /dev/stune",
+    ]
+    for f in ("tasks", "cgroup.procs", "schedtune.colocate"):
+        stune_lines.append(f"    chown system system /dev/stune/{f}")
+        stune_lines.append(f"    chmod 0664 /dev/stune/{f}")
+    for g in ("foreground", "background", "top-app", "rt", "system-background", "camera-daemon"):
+        stune_lines.append(f"    mkdir /dev/stune/{g}")
+        stune_lines.append(f"    chown system system /dev/stune/{g}")
+        for f in ("tasks", "cgroup.procs", "schedtune.boost", "schedtune.prefer_idle"):
+            stune_lines.append(f"    chown system system /dev/stune/{g}/{f}")
+            stune_lines.append(f"    chmod 0664 /dev/stune/{g}/{f}")
+        if g != "camera-daemon":
+            stune_lines.append(f"    chown system system /dev/stune/{g}/schedtune.colocate")
+            stune_lines.append(f"    chmod 0664 /dev/stune/{g}/schedtune.colocate")
+        if g in ("foreground", "top-app"):
+            stune_lines.append(f"    chown system system /dev/stune/{g}/schedtune.sched_boost_no_override")
+            stune_lines.append(f"    chmod 0664 /dev/stune/{g}/schedtune.sched_boost_no_override")
+    stune_block = "\n".join(stune_lines)
+
     init_dir = sys_inner / "etc" / "init"
     init_dir.mkdir(parents=True, exist_ok=True)
     rc_path = init_dir / "neva_apollo_compat.rc"
-    rc_content = """# ColorOS-XZ2C post-boot compatibility helper
+    rc_content = f"""# ColorOS-XZ2C post-boot compatibility helper
 on init
-    # Restore /dev/stune cgroup hierarchy for LineageOS Power HAL (libperfmgr) on Linux 4.9
-    # Note: Linux 4.9 schedtune allows 8 cgroups total (root + audio-app + 6 below)
-    mkdir /dev/stune/foreground
-    mkdir /dev/stune/background
-    mkdir /dev/stune/top-app
-    mkdir /dev/stune/rt
-    mkdir /dev/stune/system-background
-    mkdir /dev/stune/camera-daemon
-    chown system system /dev/stune
-    chown system system /dev/stune/foreground /dev/stune/background /dev/stune/top-app /dev/stune/rt /dev/stune/system-background /dev/stune/camera-daemon
-    chown system system /dev/stune/tasks /dev/stune/cgroup.procs
-    chown system system /dev/stune/foreground/tasks /dev/stune/background/tasks /dev/stune/top-app/tasks /dev/stune/rt/tasks /dev/stune/system-background/tasks /dev/stune/camera-daemon/tasks
-    chown system system /dev/stune/foreground/cgroup.procs /dev/stune/background/cgroup.procs /dev/stune/top-app/cgroup.procs /dev/stune/rt/cgroup.procs /dev/stune/system-background/cgroup.procs /dev/stune/camera-daemon/cgroup.procs
-    chmod 0664 /dev/stune/tasks /dev/stune/cgroup.procs
-    chmod 0664 /dev/stune/foreground/tasks /dev/stune/background/tasks /dev/stune/top-app/tasks /dev/stune/rt/tasks /dev/stune/system-background/tasks /dev/stune/camera-daemon/tasks
-    chmod 0664 /dev/stune/foreground/cgroup.procs /dev/stune/background/cgroup.procs /dev/stune/top-app/cgroup.procs /dev/stune/rt/cgroup.procs /dev/stune/system-background/cgroup.procs /dev/stune/camera-daemon/cgroup.procs
-    chmod 0664 /dev/stune/foreground/schedtune.boost /dev/stune/background/schedtune.boost /dev/stune/top-app/schedtune.boost /dev/stune/rt/schedtune.boost /dev/stune/system-background/schedtune.boost /dev/stune/camera-daemon/schedtune.boost
-    chmod 0664 /dev/stune/foreground/schedtune.prefer_idle /dev/stune/background/schedtune.prefer_idle /dev/stune/top-app/schedtune.prefer_idle /dev/stune/rt/schedtune.prefer_idle /dev/stune/system-background/schedtune.prefer_idle /dev/stune/camera-daemon/schedtune.prefer_idle
-    chmod 0664 /dev/stune/foreground/schedtune.colocate /dev/stune/background/schedtune.colocate /dev/stune/top-app/schedtune.colocate /dev/stune/rt/schedtune.colocate /dev/stune/system-background/schedtune.colocate
-    chmod 0664 /dev/stune/foreground/schedtune.sched_boost_no_override /dev/stune/top-app/schedtune.sched_boost_no_override
+{stune_block}
     write /dev/stune/foreground/schedtune.sched_boost_no_override 1
     write /dev/stune/top-app/schedtune.sched_boost_no_override 1
     write /dev/stune/schedtune.colocate 0
