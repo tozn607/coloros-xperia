@@ -840,6 +840,15 @@ class PortEngine:
             ven_data = ven_data.replace(hvdcp_old, hvdcp_new, 1)
             Logger.success("  [+] Patched vendor.img in-place (hvdcp_opti: bypass ubsan mul-overflow abort)")
 
+        if "fix_vendor_qti_init_shell" in target_dev.get("vendor_patches", []):
+            qti_old = b"exec u:r:vendor_qti_init_shell:s0 -- /vendor/bin/init.qcom.early_boot.sh"
+            qti_new = b"exec u:r:qti_init_shell:s0        -- /vendor/bin/init.qcom.early_boot.sh"
+            assert len(qti_old) == len(qti_new)
+            qti_hits = ven_data.count(qti_old)
+            assert qti_hits == 1, f"Expected 1 vendor_qti_init_shell exec site in vendor.img, found {qti_hits}"
+            ven_data = ven_data.replace(qti_old, qti_new, 1)
+            Logger.success("  [+] Patched vendor.img in-place (init.qcom.rc: vendor_qti_init_shell -> qti_init_shell)")
+
         zram_cfg = target_dev.get("zram_patch")
         if zram_cfg and zram_cfg.get("from") and zram_cfg.get("to"):
             zram_old = f"zramsize={zram_cfg['from']}".encode("ascii")

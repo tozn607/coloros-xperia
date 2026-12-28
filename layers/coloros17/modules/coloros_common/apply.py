@@ -300,6 +300,7 @@ def _disable_incompatible_services(sys_inner: Path, logger):
     disable_init_services(se_init / "horae.rc", {"horae"}, logger)
     disable_init_services(se_init / "init.oplus.debug.rc", {"readdump"}, logger)
     disable_init_services(se_init / "midasd.rc", {"midasd"}, logger)
+    disable_init_services(se_init / "oplus_kmsg_wb_helper.rc", {"oplus_kmsg_wb_helper"}, logger)
     nandswap_rc = sys_inner / "product" / "etc" / "init" / "init.oplus.nandswap.rc"
     if nandswap_rc.exists() or nandswap_rc.is_symlink():
         nandswap_rc.unlink(missing_ok=True)

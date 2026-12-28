@@ -18,7 +18,8 @@
       "to": "60%"
     },
     "vendor_patches": [
-      "hvdcp_opti_ubsan"
+      "hvdcp_opti_ubsan",
+      "fix_vendor_qti_init_shell"
     ],
     "boot_cmdline_extra": "loglevel=4",
     "sync_boot_header_os_version": true
