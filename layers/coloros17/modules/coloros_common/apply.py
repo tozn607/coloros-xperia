@@ -255,7 +255,13 @@ def _patch_common_jars(sys_inner: Path, logger):
 
     patch_jar_methods(
         sys_inner / "framework" / "framework.jar",
-        {("Landroid/os/PerformanceManager;", "getPerformanceService"): bytes.fromhex("12001100")},
+        {
+            ("Landroid/os/PerformanceManager;", "getPerformanceService"): bytes.fromhex("12001100"),
+            ("Landroid/os/ProjectManager;", "getProjectService"): (
+                bytes.fromhex("1a007d91"),
+                bytes.fromhex("12001100"),
+            ),
+        },
         logger,
     )
 
