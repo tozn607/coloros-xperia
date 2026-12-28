@@ -684,10 +684,18 @@ def _install_common_boot_script(sys_inner: Path, logger):
         """#!/system/bin/sh
 # Shared ColorOS 17 post-boot helper (called by device boot compat script)
 
-# Tune Linux VM for zRAM-only 4GB RAM devices (avoid wasted readahead latency)
-echo 100 > /proc/sys/vm/swappiness 2>/dev/null || true
-echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
-echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
+# Tune UFS flash I/O queue (replace HDD cfq scheduler & 512KB readahead with low-latency deadline/noop + 128KB)
+for blk in /sys/block/sd*; do
+    [ -d "$blk/queue" ] || continue
+    if grep -q "deadline" "$blk/queue/scheduler" 2>/dev/null; then
+        echo deadline > "$blk/queue/scheduler" 2>/dev/null || true
+    elif grep -q "noop" "$blk/queue/scheduler" 2>/dev/null; then
+        echo noop > "$blk/queue/scheduler" 2>/dev/null || true
+    fi
+    echo 128 > "$blk/queue/read_ahead_kb" 2>/dev/null || true
+    echo 0 > "$blk/queue/iostats" 2>/dev/null || true
+    echo 0 > "$blk/queue/add_random" 2>/dev/null || true
+done
 
 # Clear stale dirty-flashed OPLUS NFC verbose debug props
 setprop persist.nfc.oplus_debug_enabled false 2>/dev/null || true
@@ -748,8 +756,10 @@ if [ -b /dev/block/zram0 ] && [ -w /sys/block/zram0/disksize ]; then
         /system/bin/swapon /dev/block/zram0 2>/dev/null || true
     fi
 fi
+# Tune Linux VM for zRAM-only 4GB RAM devices (avoid wasted readahead latency)
 echo 100 > /proc/sys/vm/swappiness 2>/dev/null || true
 echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
+echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
 
 # One-time background AOT compilation of core UI apps
 if [ ! -f /data/local/tmp/.neva_core_dexopt_done ]; then
