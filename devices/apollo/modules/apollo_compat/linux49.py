@@ -236,6 +236,25 @@ def _patch_libhwui_memfd_seal(sys_inner: Path, logger):
             logger.warn(f"  [!] Expected 1 F_SEAL_FUTURE_WRITE site in {rel_path}, found {hits}")
 
 
+def _patch_libhwui_statx(sys_inner: Path, logger):
+    """Skip Linux 4.9 ENOSYS statx() fs-verity check in MinikinFontSkiaFactory::init() (750+ E/HWUI errors)."""
+    so_path = sys_inner / "lib64" / "libhwui.so"
+    if not so_path.exists() or so_path.is_symlink():
+        return
+    old_b = bytes.fromhex("0103899a4451109400020034")
+    new_b = bytes.fromhex("0103899ae8031f2a16000014")  # mov w8, wzr; b +0x58
+    data = so_path.read_bytes()
+    if new_b in data and old_b not in data:
+        logger.info("  [*] lib64/libhwui.so statx check already patched")
+        return
+    hits = data.count(old_b)
+    if hits == 1:
+        so_path.write_bytes(data.replace(old_b, new_b, 1))
+        logger.info("  [+] Patched lib64/libhwui.so MinikinFontSkiaFactory::init (skip ENOSYS statx)")
+    else:
+        logger.warn(f"  [!] Expected 1 statx site in lib64/libhwui.so, found {hits}")
+
+
 def _patch_libprocessgroup_setup(sys_inner: Path, logger):
     """Strip Linux 6.x cpuset_v2_mode mount option from libprocessgroup_setup.so for Linux 4.9 cgroup v1."""
     old = b",noprefix,cpuset_v2_mode\x00"

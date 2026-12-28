@@ -20,6 +20,7 @@ from devices.apollo.modules.apollo_compat.linux49 import (
     _patch_gpuservice_ebpf,
     _patch_libcutils_ashmem,
     _patch_libhwui_memfd_seal,
+    _patch_libhwui_statx,
     _patch_libprocessgroup_setup,
     _patch_libui_gralloc2,
     _patch_metadata_tmpfs,
@@ -87,6 +88,7 @@ def _patch_apollo_jars(sys_inner: Path, logger):
                 bytes.fromhex("0a001221331003000e00"),
                 bytes.fromhex("0a001271331003000e00"),
             ),
+            ("Lcom/android/internal/security/VerityUtils;", "isFsVeritySupported"): bytes.fromhex("12000f00"),
         },
         logger,
     )
@@ -254,6 +256,7 @@ def apply(context):
     _patch_metadata_tmpfs(sys_inner, logger)
     _patch_libcutils_ashmem(sys_inner, logger)
     _patch_libhwui_memfd_seal(sys_inner, logger)
+    _patch_libhwui_statx(sys_inner, logger)
     _patch_libprocessgroup_setup(sys_inner, logger)
     _patch_libui_gralloc2(sys_inner, logger)
     _patch_gpuservice_ebpf(sys_inner, logger)
