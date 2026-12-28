@@ -230,7 +230,7 @@
     "ro.debuggable=1",
     "# === COLOROS 17 COMMON COMPATIBILITY ===",
     "ro.build.system_root_image=true",
-    "ro.build.version.oplusrom.display=17.0.1 | @ping2109official",
+    "ro.build.version.oplusrom.display=17.0.1 | @tozn607",
     "persist.sys.disable_rescue=true",
     "ro.control_privapp_permissions=disable",
     "ro.sys.sdcardfs=0",
