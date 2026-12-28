@@ -106,10 +106,13 @@ def dex_resolve(dex: bytes, types=(), methods=(), fields=()):
     field_map = {f: None for f in fields}
     if field_map:
         for i in range(fld_sz):
-            c_idx, _t_idx, n_idx = struct.unpack_from("<HHI", dex, fld_off + i * 8)
-            key = (_t(c_idx), _s(n_idx))
-            if key in field_map:
-                field_map[key] = i
+            c_idx, t_idx, n_idx = struct.unpack_from("<HHI", dex, fld_off + i * 8)
+            cd = _t(c_idx)
+            fn = _s(n_idx)
+            for req in field_map:
+                if req[0] == cd and req[1] == fn:
+                    if len(req) == 2 or _t(t_idx) == req[2]:
+                        field_map[req] = i
 
     return type_map, method_map, field_map
 
