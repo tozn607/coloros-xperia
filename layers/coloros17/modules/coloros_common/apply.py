@@ -655,6 +655,11 @@ echo 100 > /proc/sys/vm/swappiness 2>/dev/null || true
 echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
 echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
 
+# Clear stale dirty-flashed OPLUS NFC verbose debug props
+setprop persist.nfc.oplus_debug_enabled false 2>/dev/null || true
+setprop persist.nfc.oplus_vendor_debug_enabled false 2>/dev/null || true
+setprop log.tag.libnfc_nci ERROR 2>/dev/null || true
+
 # Ensure GMS / GSF / Play Store stay enabled and unrestricted for Google login
 pm enable com.google.android.gms 2>/dev/null || true
 pm enable com.google.android.gsf 2>/dev/null || true

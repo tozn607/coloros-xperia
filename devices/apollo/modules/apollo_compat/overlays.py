@@ -44,6 +44,8 @@ if [ -x /vendor/bin/hw/android.hardware.nfc-service.nxp ]; then
         stop vendor.nfc_hal_service 2>/dev/null || true
         pm disable com.android.nfc 2>/dev/null || pm disable-user --user 0 com.android.nfc 2>/dev/null || true
         am force-stop com.android.nfc 2>/dev/null || true
+        nfc_pid="$(pidof com.android.nfc 2>/dev/null || echo "")"
+        [ -n "$nfc_pid" ] && kill -9 $nfc_pid 2>/dev/null || true
     fi
 fi
 """,
