@@ -2,6 +2,7 @@
 """EROFS -> EXT4 APEX payload converter for Sony Xperia XZ2 Compact (apollo / Linux 4.9)."""
 
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -14,6 +15,7 @@ from devices.apollo.modules.apollo_compat.linux49 import (
     _patch_bionic_file,
     _patch_service_connectivity_jar,
 )
+from engine.ext4.filesystem import Ext4Filesystem, ROOT_INODE
 from engine.extractors import unpack_image
 from engine.patch_utils import find_build_tool
 
@@ -73,9 +75,13 @@ def _convert_single_erofs_apex(
         shutil.rmtree(payload_root / "lost+found", ignore_errors=True)
 
         orig_fs = unp / "config" / "apex_payload_fs_config"
+        orig_fc = unp / "config" / "apex_payload_file_contexts"
         norm_fs = td_p / "fs_config"
+        norm_fc = td_p / "file_contexts"
         fs_lines = []
         seen_fs = set()
+        fc_lines = ["/.* u:object_r:system_file:s0\n"]
+        seen_fc = {"/.* u:object_r:system_file:s0"}
         root_line = "/ 1000 1000 0755\n"
         if orig_fs.exists():
             for ln in orig_fs.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -94,12 +100,59 @@ def _convert_single_erofs_apex(
                 if p_rel and p_rel not in seen_fs:
                     seen_fs.add(p_rel)
                     fs_lines.append(f"{p_rel} {' '.join(parts[1:])}\n")
+        else:
+            # EXT4 payloads unpacked via engine.ext4 don't emit config/* files; read metadata directly.
+            with Ext4Filesystem(str(raw_pay)) as efs:
+                root_ino = efs.read_inode(ROOT_INODE)
+                root_line = f"/ {root_ino.uid} {root_ino.gid} {root_ino.mode & 0o7777:04o}\n"
+
+                def _walk_ext4(ino_num: int, prefix: str = ""):
+                    ino = efs.read_inode(ino_num)
+                    for name_b, child_num in efs.iter_dir(ino):
+                        n = os.fsdecode(name_b)
+                        if n == "lost+found":
+                            continue
+                        p_rel = f"{prefix}/{n}" if prefix else n
+                        if is_uprobestats and (p_rel == "bin/uprobestatsbpfload" or p_rel == "etc/bpf" or p_rel.startswith("etc/bpf/")):
+                            continue
+                        ci = efs.read_inode(child_num)
+                        if os.path.lexists(payload_root / p_rel):
+                            if p_rel not in seen_fs:
+                                seen_fs.add(p_rel)
+                                mode_str = "6755" if (is_tethering and p_rel == "bin/for-system/clatd") else f"{ci.mode & 0o7777:04o}"
+                                fs_lines.append(f"{p_rel} {ci.uid} {ci.gid} {mode_str}\n")
+                            if not orig_fc.exists():
+                                lbl = efs.selinux_label(ci)
+                                if lbl:
+                                    lbl_s = lbl.decode("ascii", errors="ignore")
+                                    if lbl_s.isascii() and lbl_s.startswith("u:object_r:"):
+                                        entry = f"{re.escape('/' + p_rel)} {lbl_s}"
+                                        if entry not in seen_fc:
+                                            seen_fc.add(entry)
+                                            fc_lines.append(entry + "\n")
+                        if ci.is_dir:
+                            _walk_ext4(child_num, p_rel)
+
+                _walk_ext4(ROOT_INODE)
+
+        for root, dirs, files in os.walk(payload_root, followlinks=False):
+            rel_root = Path(root).relative_to(payload_root)
+            for d in dirs:
+                p_rel = (rel_root / d).as_posix() if str(rel_root) != "." else d
+                if p_rel not in seen_fs:
+                    seen_fs.add(p_rel)
+                    fs_lines.append(f"{p_rel} 0 2000 0755\n")
+            for fn in files:
+                p_rel = (rel_root / fn).as_posix() if str(rel_root) != "." else fn
+                if p_rel not in seen_fs:
+                    seen_fs.add(p_rel)
+                    if p_rel.startswith("bin/"):
+                        fs_lines.append(f"{p_rel} 0 2000 0755\n")
+                    else:
+                        fs_lines.append(f"{p_rel} 1000 1000 0644\n")
+
         norm_fs.write_text(root_line + "".join(fs_lines), encoding="utf-8")
 
-        orig_fc = unp / "config" / "apex_payload_file_contexts"
-        norm_fc = td_p / "file_contexts"
-        fc_lines = ["/.* u:object_r:system_file:s0\n"]
-        seen_fc = {"/.* u:object_r:system_file:s0"}
         if orig_fc.exists():
             for ln in orig_fc.read_text(encoding="utf-8", errors="ignore").splitlines():
                 s = ln.strip()
