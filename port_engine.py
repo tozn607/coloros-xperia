@@ -849,6 +849,15 @@ class PortEngine:
             ven_data = ven_data.replace(qti_old, qti_new, 1)
             Logger.success("  [+] Patched vendor.img in-place (init.qcom.rc: vendor_qti_init_shell -> qti_init_shell)")
 
+        if "fix_vendor_sensor_json_exec" in target_dev.get("vendor_patches", []):
+            sjt_old = b"    exec system -- /vendor/bin/sensor_json_transfer.sh"
+            sjt_new = b"  exec - system -- /vendor/bin/sensor_json_transfer.sh"
+            assert len(sjt_old) == len(sjt_new)
+            sjt_hits = ven_data.count(sjt_old)
+            assert sjt_hits == 1, f"Expected 1 sensor_json_transfer exec site in vendor.img, found {sjt_hits}"
+            ven_data = ven_data.replace(sjt_old, sjt_new, 1)
+            Logger.success("  [+] Patched vendor.img in-place (init.qcom.rc: fix sensor_json_transfer.sh exec seclabel)")
+
         zram_cfg = target_dev.get("zram_patch")
         if zram_cfg and zram_cfg.get("from") and zram_cfg.get("to"):
             zram_old = f"zramsize={zram_cfg['from']}".encode("ascii")
