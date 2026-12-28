@@ -40,18 +40,31 @@ done
 # Guard against incompatible Docomo (SO-05K) NXP NFC HAL crash & 1Hz INfc/default storm (no-op on working global NFC)
 if [ -x /vendor/bin/hw/android.hardware.nfc-service.nxp ]; then
     nfc_svc="$(getprop init.svc.vendor.nfc_hal_service 2>/dev/null || echo "")"
-    if [ "$nfc_svc" != "running" ] || grep -ql "android.hardware.nfc-service.nxp" /data/tombstones/tombstone_* 2>/dev/null; then
+    if [ ! -f /data/neva/.disable_nfc ] && { [ "$nfc_svc" != "running" ] || grep -ql "android.hardware.nfc-service.nxp" /data/tombstones/tombstone_* 2>/dev/null; }; then
+        mkdir -p /data/neva 2>/dev/null || true
+        touch /data/neva/.disable_nfc 2>/dev/null || true
         stop vendor.nfc_hal_service 2>/dev/null || true
         pm disable com.android.nfc 2>/dev/null || pm disable-user --user 0 com.android.nfc 2>/dev/null || true
         am force-stop com.android.nfc 2>/dev/null || true
-        nfc_pid="$(pidof com.android.nfc 2>/dev/null || echo "")"
-        [ -n "$nfc_pid" ] && kill -9 $nfc_pid 2>/dev/null || true
     fi
 fi
 """,
         encoding="utf-8",
     )
     boot_sh.chmod(0o755)
+
+    early_sh = bin_dir / "neva_apollo_early.sh"
+    early_sh.write_text(
+        """#!/system/bin/sh
+# Mask NfcNci & stop vendor.nfc_hal_service before system_server starts when Docomo (SO-05K) NFC HAL was detected broken
+if [ -f /data/neva/.disable_nfc ]; then
+    stop vendor.nfc_hal_service 2>/dev/null || true
+    mount -o bind /system/etc/apollo_empty /system/priv-app/NfcNci 2>/dev/null || true
+fi
+""",
+        encoding="utf-8",
+    )
+    early_sh.chmod(0o755)
 
     empty_dir = sys_inner / "etc" / "apollo_empty"
     empty_dir.mkdir(parents=True, exist_ok=True)
@@ -103,6 +116,9 @@ on post-fs
     mount none /system/etc/apollo_empty /vendor/app/CneApp bind
     mount none /system/etc/apollo_empty /vendor/app/IWlanService bind
 
+on post-fs-data
+    exec u:r:shell:s0 root root -- /system/bin/sh /system/bin/neva_apollo_early.sh
+
 on boot
     setprop vendor.audio.hw.aac.encoder false
     setprop qcom.hw.aac.encoder false
@@ -118,7 +134,7 @@ service neva_apollo_compat /system/bin/sh /system/bin/neva_apollo_boot.sh
     oneshot
 """
     rc_path.write_text(rc_content, encoding="utf-8")
-    logger.info("  [+] Installed /system/etc/init/neva_apollo_compat.rc + /system/bin/neva_apollo_boot.sh")
+    logger.info("  [+] Installed /system/etc/init/neva_apollo_compat.rc + /system/bin/neva_apollo_boot.sh + /system/bin/neva_apollo_early.sh")
 
 
 
