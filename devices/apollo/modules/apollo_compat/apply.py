@@ -89,6 +89,7 @@ def _patch_apollo_jars(sys_inner: Path, logger):
                 bytes.fromhex("0a001271331003000e00"),
             ),
             ("Lcom/android/internal/security/VerityUtils;", "isFsVeritySupported"): bytes.fromhex("12000f00"),
+            ("Lcom/android/internal/security/VerityUtils;", "setUpFsverity"): bytes.fromhex("0e00"),
         },
         logger,
     )
