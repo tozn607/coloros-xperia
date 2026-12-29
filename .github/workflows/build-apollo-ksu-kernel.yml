@@ -58,6 +58,27 @@ jobs:
             | bash -s "${{ inputs.ksu_ref }}"
           test -e drivers/kernelsu/Kconfig
 
+          # Linux 4.9 compat: replace split 4.11+ <linux/sched/*.h> headers missing from kernel tree
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          ksu_root = Path("drivers/kernelsu").resolve()
+          inc_root = Path("include").resolve()
+          pat = re.compile(r'#include\s+<(linux/sched/[a-zA-Z0-9_]+\.h)>')
+          for p in list(ksu_root.rglob("*.c")) + list(ksu_root.rglob("*.h")):
+              txt = p.read_text(errors="ignore")
+              def repl(m):
+                  hdr = m.group(1)
+                  if (inc_root / hdr).exists():
+                      return m.group(0)
+                  print(f"[+] Compat header in {p.relative_to(ksu_root)}: <{hdr}> -> <linux/sched.h>")
+                  return "#include <linux/sched.h>"
+              new_txt = pat.sub(repl, txt)
+              if new_txt != txt:
+                  p.write_text(new_txt)
+          PY
+
           python3 - <<'PY'
           from pathlib import Path
 
