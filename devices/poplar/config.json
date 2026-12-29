@@ -17,7 +17,9 @@
       "from": "50%",
       "to": "60%"
     },
-    "vendor_patches": [],
+    "vendor_patches": [
+      "hvdcp_opti_ubsan"
+    ],
     "boot_cmdline_extra": "loglevel=4",
     "sync_boot_header_os_version": true
   },

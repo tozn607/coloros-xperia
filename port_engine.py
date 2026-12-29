@@ -834,11 +834,20 @@ class PortEngine:
 
         # Optional device-specific vendor patches
         if "hvdcp_opti_ubsan" in target_dev.get("vendor_patches", []):
-            hvdcp_old = bytes.fromhex("693a183937ffff172055009447550094")
-            hvdcp_new = bytes.fromhex("693a183937ffff1736ffff1747550094")
-            hvdcp_hits = ven_data.count(hvdcp_old)
-            assert hvdcp_hits == 1, f"Expected 1 hvdcp_opti ubsan abort site in vendor.img, found {hvdcp_hits}"
-            ven_data = ven_data.replace(hvdcp_old, hvdcp_new, 1)
+            hvdcp_patterns = [
+                # apollo (sdm845)
+                (bytes.fromhex("693a183937ffff172055009447550094"), bytes.fromhex("693a183937ffff1736ffff1747550094")),
+                # poplar (msm8998)
+                (bytes.fromhex("693a183937ffff179e560094c3560094"), bytes.fromhex("693a183937ffff1736ffff17c3560094")),
+            ]
+            matches = [(old_b, new_b, ven_data.count(old_b)) for old_b, new_b in hvdcp_patterns]
+            total_hits = sum(c for _, _, c in matches)
+            assert total_hits == 1, f"Expected 1 hvdcp_opti ubsan abort site in vendor.img, found {total_hits}"
+            for old_b, new_b, c in matches:
+                if c == 1:
+                    assert len(old_b) == len(new_b)
+                    ven_data = ven_data.replace(old_b, new_b, 1)
+                    break
             Logger.success("  [+] Patched vendor.img in-place (hvdcp_opti: bypass ubsan mul-overflow abort)")
 
         if "fix_vendor_qti_init_shell" in target_dev.get("vendor_patches", []):
