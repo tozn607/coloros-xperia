@@ -37,6 +37,15 @@ for c in 0 4; do
     echo 40000 > "$gov_dir/down_rate_limit_us" 2>/dev/null || true
 done
 
+# Keep all SDM845 cores un-isolated (disable Qualcomm core_ctl isolation which breaks sched_setaffinity / benchmarks)
+for c in 0 4; do
+    ctl_dir="/sys/devices/system/cpu/cpu${c}/core_ctl"
+    [ -d "$ctl_dir" ] || continue
+    echo 4 > "$ctl_dir/min_cpus" 2>/dev/null || true
+    echo 4 > "$ctl_dir/max_cpus" 2>/dev/null || true
+    echo 0 > "$ctl_dir/enable" 2>/dev/null || true
+done
+
 # Guard against incompatible Docomo (SO-05K) NXP NFC HAL crash & 1Hz INfc/default storm (no-op on working global NFC)
 if [ -x /vendor/bin/hw/android.hardware.nfc-service.nxp ]; then
     nfc_svc="$(getprop init.svc.vendor.nfc_hal_service 2>/dev/null || echo "")"
