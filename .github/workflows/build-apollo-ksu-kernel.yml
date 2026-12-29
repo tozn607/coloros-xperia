@@ -119,6 +119,11 @@ jobs:
               "#define kvmalloc_array ksu_kvmalloc_array\n"
               "#endif\n"
               "#endif\n"
+              "#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)\n"
+              "#include <linux/fs.h>\n"
+              "extern ssize_t ksu_kernel_read_compat(struct file *p, void *buf, size_t count, loff_t *pos);\n"
+              "extern ssize_t ksu_kernel_write_compat(struct file *p, const void *buf, size_t count, loff_t *pos);\n"
+              "#endif\n"
               "#endif\n"
           )
           kbuild_p = ksu_root / "Kbuild"
@@ -127,6 +132,36 @@ jobs:
           if inc_line not in kbuild_txt:
               kbuild_p.write_text(kbuild_txt.rstrip() + "\n" + inc_line + "\n")
               print("[+] Added neva_49_compat.h force-include to drivers/kernelsu/Kbuild")
+
+          # Linux 4.9 compat: wrap raw 4.14+ kernel_read()/kernel_write() calls
+          # (Sony 4.9 uses pre-4.14 int kernel_read(file, loff_t, char*, ulong), so
+          # -Wno-int-conversion silently breaks throne_tracker/apk_sign/allowlist!)
+          kr_pat = re.compile(r"\bkernel_read\s*\(")
+          kw_pat = re.compile(r"\bkernel_write\s*\(")
+          patched_rw = set()
+          for p in sorted(ksu_root.rglob("*.c")):
+              rel = p.relative_to(ksu_root).as_posix()
+              if rel == "compat/kernel_compat.c" or rel.startswith("preinit/runner/nolibc/"):
+                  continue
+              txt = p.read_text(errors="ignore")
+              new_txt, nr = kr_pat.subn("ksu_kernel_read_compat(", txt)
+              new_txt, nw = kw_pat.subn("ksu_kernel_write_compat(", new_txt)
+              if nr or nw:
+                  p.write_text(new_txt)
+                  patched_rw.add(p.name)
+                  print(f"[+] Wrapped {rel}: {nr} kernel_read, {nw} kernel_write")
+          for req in ("throne_tracker.c", "apk_sign.c", "allowlist.c"):
+              assert req in patched_rw, f"ERROR: expected raw kernel_read/write calls in {req}"
+
+          # Trigger an initial throne scan on post-fs-data so an already-installed
+          # KernelSU-Next manager app is crowned without waiting for packages.list rewrite
+          boot_ev = ksu_root / "runtime" / "boot_event.c"
+          be_txt = boot_ev.read_text(errors="ignore")
+          if "ksu_observer_init();\n\ttrack_throne(false);" not in be_txt:
+              old_obs = "\tksu_observer_init();"
+              assert old_obs in be_txt, "ERROR: could not match ksu_observer_init() in runtime/boot_event.c"
+              boot_ev.write_text(be_txt.replace(old_obs, old_obs + "\n\ttrack_throne(false);", 1))
+              print("[+] Added initial track_throne(false) after ksu_observer_init() in runtime/boot_event.c")
           PY
 
           python3 - <<'PY'
@@ -469,10 +504,16 @@ jobs:
           fi
           curl -L --fail "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk" -o magisk.apk
           unzip -j magisk.apk lib/x86_64/libmagiskboot.so -d . && mv libmagiskboot.so magiskboot && chmod +x magiskboot
-          ./magiskboot unpack base_boot.img
+          ./magiskboot unpack -n base_boot.img
+          rm -f kernel kernel_dtb
           cp artifacts/Image.gz-dtb kernel
-          ./magiskboot repack base_boot.img artifacts/boot_ksu_apollo.img
+          ./magiskboot repack -n base_boot.img new-boot.img
+          mv new-boot.img artifacts/boot_ksu_apollo.img
           ls -lh artifacts/boot_ksu_apollo.img
+          echo "=== Verifying repacked boot_ksu_apollo.img header (single DTB) ==="
+          CHK_DIR=$(mktemp -d)
+          (cd "$CHK_DIR" && "$OLDPWD/magiskboot" unpack -n "$OLDPWD/artifacts/boot_ksu_apollo.img")
+          rm -rf "$CHK_DIR"
 
       - name: Upload kernel & boot artifacts
         if: always() && steps.compile.outcome == 'success'
