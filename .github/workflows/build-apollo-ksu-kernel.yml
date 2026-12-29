@@ -497,6 +497,8 @@ jobs:
             echo "ERROR: base_boot_url must be a direct http(s):// URL to apollo boot.img (got: '$URL')"
             exit 1
           fi
+          rm -rf repack_work && mkdir -p repack_work
+          cd repack_work
           curl -L --fail "$URL" -o base_boot.img
           if ! head -c 8 base_boot.img | grep -q '^ANDROID!'; then
             echo "ERROR: Downloaded base_boot.img is not a valid Android boot image (missing ANDROID! magic)."
@@ -506,13 +508,13 @@ jobs:
           unzip -j magisk.apk lib/x86_64/libmagiskboot.so -d . && mv libmagiskboot.so magiskboot && chmod +x magiskboot
           ./magiskboot unpack -n base_boot.img
           rm -f kernel kernel_dtb
-          cp artifacts/Image.gz-dtb kernel
-          ./magiskboot repack -n base_boot.img new-boot.img
-          mv new-boot.img artifacts/boot_ksu_apollo.img
-          ls -lh artifacts/boot_ksu_apollo.img
+          cp ../artifacts/Image.gz-dtb kernel
+          ./magiskboot repack -n base_boot.img ../artifacts/boot_ksu_apollo.img
+          ls -lh ../artifacts/boot_ksu_apollo.img
           echo "=== Verifying repacked boot_ksu_apollo.img header (single DTB) ==="
+          REPACK_DIR="$PWD"
           CHK_DIR=$(mktemp -d)
-          (cd "$CHK_DIR" && "$OLDPWD/magiskboot" unpack -n "$OLDPWD/artifacts/boot_ksu_apollo.img")
+          (cd "$CHK_DIR" && "$REPACK_DIR/magiskboot" unpack -n "$REPACK_DIR/../artifacts/boot_ksu_apollo.img")
           rm -rf "$CHK_DIR"
 
       - name: Upload kernel & boot artifacts
