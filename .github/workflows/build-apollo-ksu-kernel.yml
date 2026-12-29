@@ -222,6 +222,75 @@ jobs:
               )
               print("[+] Inserted ksu_handle_stat call in fs/stat.c")
 
+          # fs/stat.c - newfstat return hook for init.rc st_size
+          patch_once(
+              "fs/stat.c",
+              "ksu_handle_newfstat_ret",
+              [
+                  (
+                      "SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)\n{",
+                      "#ifdef CONFIG_KSU\n"
+                      "extern void ksu_handle_newfstat_ret(unsigned int *fd, struct stat __user **statbuf_ptr);\n"
+                      "#endif\n"
+                      "SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)\n{",
+                  ),
+              ],
+          )
+          stat_p = Path("fs/stat.c")
+          stat_txt = stat_p.read_text()
+          if "ksu_handle_newfstat_ret(&fd," not in stat_txt:
+              old_nf = "\tif (!error)\n\t\terror = cp_new_stat(&stat, statbuf);\n\n\treturn error;"
+              if old_nf not in stat_txt:
+                  raise SystemExit("ERROR: could not match newfstat return in fs/stat.c")
+              stat_p.write_text(
+                  stat_txt.replace(
+                      old_nf,
+                      "\tif (!error)\n"
+                      "\t\terror = cp_new_stat(&stat, statbuf);\n"
+                      "#ifdef CONFIG_KSU\n"
+                      "\tif (!error)\n"
+                      "\t\tksu_handle_newfstat_ret(&fd, &statbuf);\n"
+                      "#endif\n\n"
+                      "\treturn error;",
+                      1,
+                  )
+              )
+              print("[+] Inserted ksu_handle_newfstat_ret call in fs/stat.c")
+
+          # kernel/reboot.c - ksu_handle_sys_reboot (required by KernelSU-Next v3.x supercall & Kbuild check)
+          patch_once(
+              "kernel/reboot.c",
+              "ksu_handle_sys_reboot",
+              [
+                  (
+                      "SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,\n"
+                      "\t\tvoid __user *, arg)\n{",
+                      "#ifdef CONFIG_KSU\n"
+                      "extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n"
+                      "#endif\n"
+                      "SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,\n"
+                      "\t\tvoid __user *, arg)\n{",
+                  ),
+              ],
+          )
+          reboot_p = Path("kernel/reboot.c")
+          reboot_txt = reboot_p.read_text()
+          if "ksu_handle_sys_reboot(magic1," not in reboot_txt:
+              old_perm = "\t/* We only trust the superuser with rebooting the system. */"
+              if old_perm not in reboot_txt:
+                  raise SystemExit("ERROR: could not match CAP_SYS_BOOT comment in kernel/reboot.c")
+              reboot_p.write_text(
+                  reboot_txt.replace(
+                      old_perm,
+                      "#ifdef CONFIG_KSU\n"
+                      "\tksu_handle_sys_reboot(magic1, magic2, cmd, &arg);\n"
+                      "#endif\n"
+                      + old_perm,
+                      1,
+                  )
+              )
+              print("[+] Inserted ksu_handle_sys_reboot call in kernel/reboot.c")
+
           # drivers/input/input.c - input_event
           patch_once(
               "drivers/input/input.c",
@@ -296,6 +365,10 @@ jobs:
           grep -E "^CONFIG_KSU|^CONFIG_DEBUG_INFO" out/.config || true
           grep -q "^CONFIG_KSU=y$" out/.config
           grep -q "^CONFIG_KSU_MANUAL_HOOK=y$" out/.config
+
+          # Pre-evaluate drivers/kernelsu/Kbuild so its $(shell sed -i ...) 4.9 backports
+          # (path_umount, seccomp filter_count, selinux_inode/cred) apply BEFORE parallel compile
+          make "${MAKE_ARGS[@]}" -n drivers/kernelsu/built-in.o >/dev/null
 
           make "${MAKE_ARGS[@]}" -j"$(nproc)" Image.gz-dtb
 
