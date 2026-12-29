@@ -1,0 +1,35 @@
+{
+  "group": "XperiaLoops",
+  "title": "Xperia Loops",
+  "version": 3,
+  "wallpapers": [
+    {
+      "thumbPath": "./xperia_loops_00_hero.jpg",
+      "originPath": "./xperia_loops_00_hero.jpg"
+    },
+    {
+      "thumbPath": "./xperia_loops_01_silver.jpg",
+      "originPath": "./xperia_loops_01_silver.jpg"
+    },
+    {
+      "thumbPath": "./xperia_loops_02_blue.jpg",
+      "originPath": "./xperia_loops_02_blue.jpg"
+    },
+    {
+      "thumbPath": "./xperia_loops_03_sky_blue.jpg",
+      "originPath": "./xperia_loops_03_sky_blue.jpg"
+    },
+    {
+      "thumbPath": "./xperia_loops_04_black.jpg",
+      "originPath": "./xperia_loops_04_black.jpg"
+    },
+    {
+      "thumbPath": "./xperia_loops_05_gold.jpg",
+      "originPath": "./xperia_loops_05_gold.jpg"
+    },
+    {
+      "thumbPath": "./xperia_loops_06_pink.jpg",
+      "originPath": "./xperia_loops_06_pink.jpg"
+    }
+  ]
+}

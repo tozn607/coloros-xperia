@@ -1,0 +1,42 @@
+{
+  "group": "XperiaLiquid",
+  "title": "Xperia Liquid",
+  "version": 3,
+  "wallpapers": [
+    {
+      "thumbPath": "./xperia_liquid_black_thumb.jpg",
+      "originPath": "./xperia_liquid_black.jpg",
+      "videoPath": "./xperia_liquid_black.mp4"
+    },
+    {
+      "thumbPath": "./xperia_liquid_dark_green_thumb.jpg",
+      "originPath": "./xperia_liquid_dark_green.jpg",
+      "videoPath": "./xperia_liquid_dark_green.mp4"
+    },
+    {
+      "thumbPath": "./xperia_liquid_gold_thumb.jpg",
+      "originPath": "./xperia_liquid_gold.jpg",
+      "videoPath": "./xperia_liquid_gold.mp4"
+    },
+    {
+      "thumbPath": "./xperia_liquid_pink_thumb.jpg",
+      "originPath": "./xperia_liquid_pink.jpg",
+      "videoPath": "./xperia_liquid_pink.mp4"
+    },
+    {
+      "thumbPath": "./xperia_liquid_coral_thumb.jpg",
+      "originPath": "./xperia_liquid_coral.jpg",
+      "videoPath": "./xperia_liquid_coral.mp4"
+    },
+    {
+      "thumbPath": "./xperia_liquid_light_green_thumb.jpg",
+      "originPath": "./xperia_liquid_light_green.jpg",
+      "videoPath": "./xperia_liquid_light_green.mp4"
+    },
+    {
+      "thumbPath": "./xperia_liquid_white_thumb.jpg",
+      "originPath": "./xperia_liquid_white.jpg",
+      "videoPath": "./xperia_liquid_white.mp4"
+    }
+  ]
+}

@@ -34,7 +34,7 @@ from devices.apollo.modules.apollo_compat.overlays import (
 from engine.compat_utils import (
     audit_core_elfs,
     cleanup_apex_dup_libs_and_services,
-    integrate_xperia_wallpapers,
+    install_prebuilt_wallpapers,
     port_lineage_webview_and_ime,
     port_sony_camera,
     preserve_32bit_runtime,
@@ -277,13 +277,10 @@ def apply(context):
     _install_apollo_boot_compat(sys_inner, logger)
     port_sony_camera(sys_inner, target_sys_inner, logger, port_32bit_egl=True, fallback_aperture=True)
     port_lineage_webview_and_ime(sys_inner, target_sys_inner, logger)
-    integrate_xperia_wallpapers(
+    install_prebuilt_wallpapers(
         sar_root,
         sys_inner,
-        base_dir,
         Path(context.get("device_dir") or (base_dir / "devices" / "apollo")),
-        "Xperia-Liquid-XZ2.apk",
-        "liquid",
         logger,
     )
 

@@ -10,12 +10,10 @@ Shared Xperia / ColorOS 17 compatibility helpers used by both poplar_compat and 
 - Sony Camera (SemcCameraUI) / Aperture porting + libgui Surface allocation patch
 """
 
-import json
 import os
 import re
 import shutil
 import subprocess
-import zipfile
 from pathlib import Path
 
 from engine.fs_utils import copy_tree_merge, patch_file_content
@@ -430,24 +428,21 @@ def port_sony_camera(
     logger.info(f"  [+] Ported Sony Camera ({copied_apps} app(s), {ported_libs} native lib64 deps, Sony JARs & permissions)")
 
 
-def integrate_xperia_wallpapers(
+def install_prebuilt_wallpapers(
     sar_root: Path,
     sys_inner: Path,
-    base_dir: Path,
     device_dir: Path,
-    apk_filename: str,
-    mode: str,
     logger,
 ) -> bool:
-    """Extract Xperia Loops / Liquid wallpaper assets from stock APK into ColorOS decouping_wallpaper."""
-    candidates = [
-        base_dir / "input" / apk_filename,
-        base_dir.parent / "input" / apk_filename,
-        device_dir / "prebuilt" / apk_filename,
-    ]
-    src = next((c for c in candidates if c.exists()), None)
-    if not src:
-        logger.warn(f"  [!] Stock Xperia wallpaper APK not found ({apk_filename}); skipping {mode} wallpapers")
+    """Copy pre-extracted Xperia wallpaper group(s) from device prebuilt/wallpapers/ into ColorOS decouping_wallpaper."""
+    src_root = device_dir / "prebuilt" / "wallpapers"
+    if not src_root.is_dir():
+        logger.warn(f"  [!] Prebuilt wallpapers dir not found ({src_root}); skipping")
+        return False
+
+    groups = sorted(p for p in src_root.iterdir() if p.is_dir())
+    if not groups:
+        logger.warn(f"  [!] No wallpaper groups found under {src_root}; skipping")
         return False
 
     # Remove legacy raw APK directories from /system/product/app/ (commit 90ac6a1)
@@ -462,119 +457,26 @@ def integrate_xperia_wallpapers(
         alt = sys_inner / "my_product" / "decouping_wallpaper"
         if alt.exists():
             decouping_dir = alt
-    decouping_dir.mkdir(parents=True, exist_ok=True)
     group_root = decouping_dir / "common" / "wallpaper_group"
     group_root.mkdir(parents=True, exist_ok=True)
 
-    wallpapers_cfg = []
-    if mode == "loops":
-        group_dir = group_root / "01_XperiaLoops"
-        shutil.rmtree(group_dir, ignore_errors=True)
-        group_dir.mkdir(parents=True, exist_ok=True)
-        group_dir.chmod(0o755)
-        asset_map = [
-            ("res/drawable/somc_theme_banner.jpg", "xperia_loops_00_hero.jpg"),
-            ("assets/13_Silver_Background.jpg", "xperia_loops_01_silver.jpg"),
-            ("assets/26_Blue_Background.jpg", "xperia_loops_02_blue.jpg"),
-            ("assets/27_Blue_Background.jpg", "xperia_loops_03_sky_blue.jpg"),
-            ("assets/30_Black_Background.jpg", "xperia_loops_04_black.jpg"),
-            ("assets/32_Gold_Background.jpg", "xperia_loops_05_gold.jpg"),
-            ("assets/33_Pink_Background.jpg", "xperia_loops_06_pink.jpg"),
-        ]
-        with zipfile.ZipFile(src, "r") as zf:
-            names = set(zf.namelist())
-            for zip_entry, dst_name in asset_map:
-                if zip_entry not in names:
-                    logger.warn(f"  [!] Missing {zip_entry} in {src.name}")
-                    continue
-                dst = group_dir / dst_name
-                dst.write_bytes(zf.read(zip_entry))
-                dst.chmod(0o644)
-                wallpapers_cfg.append({"thumbPath": f"./{dst_name}", "originPath": f"./{dst_name}"})
-
-        cfg = {
-            "group": "XperiaLoops",
-            "title": "Xperia Loops",
-            "version": 3,
-            "wallpapers": wallpapers_cfg,
-        }
-        cfg_path = group_dir / "wallpaper_config.json"
-        cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-        cfg_path.chmod(0o644)
+    installed = 0
+    for src_group in groups:
+        dst_group = group_root / src_group.name
+        shutil.rmtree(dst_group, ignore_errors=True)
+        dst_group.mkdir(parents=True, exist_ok=True)
+        dst_group.chmod(0o755)
+        for src_file in sorted(src_group.iterdir()):
+            if not src_file.is_file():
+                continue
+            dst_file = dst_group / src_file.name
+            shutil.copy2(src_file, dst_file)
+            dst_file.chmod(0o644)
+        installed += 1
         logger.info(
-            f"  [+] Integrated {len(wallpapers_cfg)} Xperia Loops wallpapers -> "
-            f"/my_product/decouping_wallpaper/common/wallpaper_group/01_XperiaLoops"
+            f"  [+] Installed prebuilt wallpaper group {src_group.name} -> "
+            f"/my_product/decouping_wallpaper/common/wallpaper_group/{src_group.name}"
         )
-    elif mode == "liquid":
-        group_dir = group_root / "01_XperiaLiquid"
-        shutil.rmtree(group_dir, ignore_errors=True)
-        group_dir.mkdir(parents=True, exist_ok=True)
-        group_dir.chmod(0o755)
-        variants = ["black", "dark_green", "gold", "pink", "coral", "light_green", "white"]
-        ffmpeg = shutil.which("ffmpeg")
-        if not ffmpeg:
-            logger.warn("  [!] ffmpeg not found; using preview thumbnails as fallback static frames")
-
-        with zipfile.ZipFile(src, "r") as zf:
-            names = set(zf.namelist())
-            for v in variants:
-                mp4_entry = f"assets/{v}.mp4"
-                thumb_entry = f"res/drawable-nodpi-v4/preview_{v}.jpg"
-                if mp4_entry not in names or thumb_entry not in names:
-                    logger.warn(f"  [!] Missing {mp4_entry} or {thumb_entry} in {src.name}")
-                    continue
-                mp4_name = f"xperia_liquid_{v}.mp4"
-                thumb_name = f"xperia_liquid_{v}_thumb.jpg"
-                origin_name = f"xperia_liquid_{v}.jpg"
-
-                mp4_dst = group_dir / mp4_name
-                mp4_dst.write_bytes(zf.read(mp4_entry))
-                mp4_dst.chmod(0o644)
-
-                thumb_dst = group_dir / thumb_name
-                thumb_dst.write_bytes(zf.read(thumb_entry))
-                thumb_dst.chmod(0o644)
-
-                origin_dst = group_dir / origin_name
-                extracted = False
-                if ffmpeg:
-                    for seek in ("00:00:01.2", "0"):
-                        res = subprocess.run(
-                            [ffmpeg, "-y", "-loglevel", "error", "-ss", seek, "-i", str(mp4_dst), "-frames:v", "1", "-q:v", "2", str(origin_dst)],
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE,
-                        )
-                        if res.returncode == 0 and origin_dst.exists() and origin_dst.stat().st_size > 0:
-                            extracted = True
-                            break
-                if not extracted:
-                    shutil.copy2(thumb_dst, origin_dst)
-                origin_dst.chmod(0o644)
-
-                wallpapers_cfg.append(
-                    {
-                        "thumbPath": f"./{thumb_name}",
-                        "originPath": f"./{origin_name}",
-                        "videoPath": f"./{mp4_name}",
-                    }
-                )
-
-        cfg = {
-            "group": "XperiaLiquid",
-            "title": "Xperia Liquid",
-            "version": 3,
-            "wallpapers": wallpapers_cfg,
-        }
-        cfg_path = group_dir / "wallpaper_config.json"
-        cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-        cfg_path.chmod(0o644)
-        logger.info(
-            f"  [+] Integrated {len(wallpapers_cfg)} Xperia Liquid live+static wallpapers -> "
-            f"/my_product/decouping_wallpaper/common/wallpaper_group/01_XperiaLiquid"
-        )
-    else:
-        logger.error(f"  [-] Unknown Xperia wallpaper mode: {mode}")
-        return False
 
     # Bump <versionCode> in wallpaper_info.xml so CacheBuiltInStaticWallpaperDaoImpl refreshes
     info_xml = decouping_dir / "wallpaper_info.xml"
@@ -587,4 +489,4 @@ def integrate_xperia_wallpapers(
             info_xml.chmod(0o644)
             logger.info("  [+] Bumped wallpaper_info.xml versionCode -> 1300004")
 
-    return bool(wallpapers_cfg)
+    return installed > 0
