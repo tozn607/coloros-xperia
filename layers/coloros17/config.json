@@ -151,7 +151,6 @@
       "priv-app/AIUnit*",
       "priv-app/LinktoWindows*",
       "priv-app/DeviceIntegrationService*",
-      "priv-app/FindMyPhone*",
       "priv-app/RemoteGuardService*",
       "priv-app/Metis*"
     ],
