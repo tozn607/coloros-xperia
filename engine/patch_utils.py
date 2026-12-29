@@ -691,11 +691,11 @@ def install_boot_logger(
     bootlog_sh = bin_dir / "neva_bootlog.sh"
     bootlog_sh.write_text(
         """#!/system/bin/sh
-rm -f /data/neva/boot.log
-/system/bin/logcat -b all -v threadtime -f /data/neva/boot.log &
+rm -f /data/neva/boot.log /data/neva/boot.log.*
+/system/bin/logcat -b all -v threadtime -r 4096 -n 2 -f /data/neva/boot.log &
 lc_pid=$!
 while true; do
-    /system/bin/dmesg > /data/neva/dmesg.txt 2>/dev/null || true
+    /system/bin/dmesg -S > /data/neva/dmesg.txt 2>/dev/null || /system/bin/dmesg > /data/neva/dmesg.txt 2>/dev/null || true
     /system/bin/getprop > /data/neva/props.txt 2>/dev/null || true
     if [ "$(/system/bin/getprop sys.boot_completed)" = "1" ]; then
         kill "$lc_pid" 2>/dev/null || true
