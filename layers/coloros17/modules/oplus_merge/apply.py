@@ -168,6 +168,13 @@ def apply(context):
         "persist.sys.feature.uhdr.support",
         "ro.oplus.wcg1.customized_hdr",
         "ro.audio.spatializer_headtracking_support_hogp",
+        "persist.vendor.bluetooth.3rd.lhdcv5.support",
+        "persist.bluetooth.spatial_audio_support",
+        "persist.bluetooth.a2dp.lhdc",
+        "ro.bluetooth.leaudio_offload.supported",
+        "persist.bluetooth.leaudio_offload.disabled",
+        "persist.bluetooth.leaudio.bypass_allow_list",
+        "bluetooth.leaudio.dual_bidirection_swb.supported",
         "ro.build.version.oplusrom.display",
     }
 
@@ -195,6 +202,16 @@ def apply(context):
             shutil.rmtree(dst_my, ignore_errors=True)
         _merge_tree_fast(part_root, dst_my)
         logger.info(f"  [+] Merged {part} -> /{part}")
+
+    # Remove donor audio_policy overrides so AudioPolicyManager loads target /vendor/etc/audio_policy_configuration*.xml
+    for rel in (
+        "my_product/etc/audio_policy_configuration.xml",
+        "my_product/etc/audio_policy_volumes.xml",
+    ):
+        donor_audio_xml = sar_root / rel
+        if donor_audio_xml.exists():
+            donor_audio_xml.unlink()
+            logger.info(f"  [-] Removed donor /{rel} (use target vendor audio policy)")
 
     # 3. Clean A/B OTA & recovery-from-boot artifacts
     ab_targets = [

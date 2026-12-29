@@ -122,23 +122,6 @@ def cleanup_apex_dup_libs_and_services(sys_inner: Path, logger):
             dp.unlink()
 
 
-def relink_virtual_audio_policy(fs_dir: Path, sar_root: Path, sys_inner: Path, logger):
-    """Copy virtual_audio_policy_configuration.xml from donor odm into /system/mystic and relink."""
-    odm_dir = fs_dir / "odm" / "odm" if (fs_dir / "odm" / "odm").is_dir() else fs_dir / "odm"
-    odm_audio = odm_dir / "etc" / "virtual_audio_policy_configuration.xml"
-    my_prod_audio = sar_root / "my_product" / "etc" / "audio_policy_configuration.xml"
-    if odm_audio.exists() and my_prod_audio.exists():
-        mystic_dir = sys_inner / "mystic"
-        mystic_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(odm_audio, mystic_dir / "virtual_audio_policy_configuration.xml")
-        patch_file_content(
-            my_prod_audio,
-            r"/odm/etc/virtual_audio_policy_configuration\.xml",
-            "/system/mystic/virtual_audio_policy_configuration.xml",
-        )
-        logger.info("  [+] Copied & relinked virtual_audio_policy_configuration.xml")
-
-
 def resolve_and_validate_selinux_cil(
     sys_inner: Path,
     target_vendor: Path,

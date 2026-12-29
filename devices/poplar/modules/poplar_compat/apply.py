@@ -24,7 +24,6 @@ from engine.compat_utils import (
     port_lineage_webview_and_ime,
     port_sony_camera,
     preserve_32bit_runtime,
-    relink_virtual_audio_policy,
     resolve_and_validate_selinux_cil,
 )
 from engine.patch_utils import resolve_sar_root, resolve_target_sys_inner
@@ -118,9 +117,6 @@ def apply(context):
     cleanup_apex_dup_libs_and_services(sys_inner, logger)
 
     _disable_unsupported_gestures(sar_root, logger)
-
-    # Virtual audio policy XML from donor odm
-    relink_virtual_audio_policy(fs_dir, sar_root, sys_inner, logger)
 
     # 4. SELinux context cleanup & secilc check
     if not resolve_and_validate_selinux_cil(
