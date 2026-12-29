@@ -1,6 +1,8 @@
-# ColorOS-Xperia
+# ColorOS 17 for Xperia
 
-Unified ColorOS 17 ROM porting tool for Sony Xperia devices, using **OnePlus Ace 3 (`PJE110`, ColorOS 17)** as the system donor and **LineageOS** as the device/vendor base.
+Unified ColorOS 17 ROM porting tool for Sony Xperia devices, using **OnePlus Ace 3 (`PJE110`, ColorOS 17)** as the system donor and **LineageOS** as the device/vendor base. (No, this is not a GSI.)   
+   
+**Note: Made for Apple Silicon Mac.**
 
 ## Supported Devices
 - **Sony Xperia XZ1** (`poplar`)
@@ -31,5 +33,7 @@ Place the donor ColorOS 17 ZIP and target LineageOS ZIP in `input/`, then run:
 ```
 
 ## Credits
-- https://github.com/h0353914-yoshino/lineageos-releases
-- https://github.com/MysticGSI/mysticgsi
+- XZ1 base: https://github.com/h0353914-yoshino/lineageos-releases
+- XZ2c base: https://github.com/lineageos
+- Patches: https://github.com/MysticGSI/mysticgsi
+- Stock Xperia wallpapers: https://t.me/durmiss
