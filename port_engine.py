@@ -912,6 +912,16 @@ class PortEngine:
                     b"persist.bluetooth.a2dp_offload.disabled=false",
                     b"#ersist.bluetooth.a2dp_offload.disabled=false",
                 ),
+                (
+                    "build.prop vendor.audio.feature.a2dp_offload.enable",
+                    b"vendor.audio.feature.a2dp_offload.enable=true",
+                    b"#endor.audio.feature.a2dp_offload.enable=true",
+                ),
+                (
+                    "vintf manifest vendor.qti.hardware.bluetooth_audio",
+                    b'    <hal format="hidl">\n        <name>vendor.qti.hardware.bluetooth_audio</name>\n        <transport>hwbinder</transport>\n        <fqname>@2.0::IBluetoothAudioProvidersFactory/default</fqname>\n    </hal>',
+                    b'<!--<hal format="hidl">\n        <name>vendor.qti.hardware.bluetooth_audio</name>\n        <transport>hwbinder</transport>\n        <fqname>@2.0::IBluetoothAudioProvidersFactory/default</fqname>\n </hal>-->',
+                ),
             ]
             for label, old, new in a2dp_patches:
                 assert len(old) == len(new), f"Length mismatch for {label}"
