@@ -729,6 +729,13 @@ if [ -f /data/neva/.qs_blur_opt_v1 ]; then
     rm -f /data/neva/.qs_blur_opt_v1 2>/dev/null || true
 fi
 
+# Default OnePlus red "1" clock style toggle in Home Screen settings to OFF (one-time so user can still toggle it back on)
+if [ ! -f /data/neva/.red_one_clock_default_v1 ]; then
+    mkdir -p /data/neva 2>/dev/null || true
+    /system/bin/settings put system oneplus_red_one_enable 0 2>/dev/null || true
+    touch /data/neva/.red_one_clock_default_v1 2>/dev/null || true
+fi
+
 # Ensure GMS / GSF / Play Store stay enabled and unrestricted for Google login
 pm enable com.google.android.gms 2>/dev/null || true
 pm enable com.google.android.gsf 2>/dev/null || true
