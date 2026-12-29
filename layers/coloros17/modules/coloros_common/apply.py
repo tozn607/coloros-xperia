@@ -809,10 +809,40 @@ echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
     dexopt_sh = bin_dir / "neva_core_dexopt.sh"
     dexopt_sh.write_text(
         """#!/system/bin/sh
-# One-time synchronous AOT compilation of core UI & GMS apps (dedicated oneshot service so init does not SIGKILL it)
-MARKER="/data/neva/.core_dexopt_v1"
-[ -f "$MARKER" ] && exit 0
+# Stamp-aware synchronous AOT compilation of core UI & GMS apps.
+# Invalidates automatically across dirty flashes when framework/SystemUI change.
+STAMP_FILE="/data/neva/.core_dexopt_stamp"
+LEGACY_MARKER="/data/neva/.core_dexopt_v1"
 mkdir -p /data/neva 2>/dev/null || true
+
+build_stamp() {
+    bdate="$(getprop ro.neva.build_date)"
+    parts="$bdate"
+    for f in /system/framework/framework.jar /system/framework/services.jar /system/system_ext/priv-app/SystemUI/SystemUI.apk; do
+        if [ -f "$f" ]; then
+            s="$(stat -c '%s:%Y' "$f" 2>/dev/null || ls -l "$f" 2>/dev/null | awk '{print $5}')"
+            parts="${parts}|${s}"
+        fi
+    done
+    echo "$parts"
+}
+
+CUR_STAMP="$(build_stamp)"
+PREV_STAMP=""
+[ -f "$STAMP_FILE" ] && PREV_STAMP="$(cat "$STAMP_FILE" 2>/dev/null)"
+SYSUI_STATUS="$(pm dump com.android.systemui 2>/dev/null | grep -m1 "status=")"
+if [ -n "$CUR_STAMP" ] && [ "$PREV_STAMP" = "$CUR_STAMP" ] && echo "$SYSUI_STATUS" | grep -q "status=speed"; then
+    exit 0
+fi
+
+# Wait briefly for PackageManager if boot_completed fired early
+i=0
+while [ "$i" -lt 30 ]; do
+    pm path com.android.systemui >/dev/null 2>&1 && break
+    sleep 1
+    i=$((i + 1))
+done
+
 renice -n 10 $$ 2>/dev/null || true
 for pkg in com.android.systemui com.android.launcher com.android.settings com.android.inputmethod.latin com.oplus.gesture com.oplus.exsystemservice; do
     cmd package compile -m speed -f "$pkg" >/dev/null 2>&1 || true
@@ -820,7 +850,12 @@ done
 for pkg in com.android.vending com.google.android.gms; do
     cmd package compile -m speed-profile -f "$pkg" >/dev/null 2>&1 || true
 done
-touch "$MARKER" 2>/dev/null || true
+
+SYSUI_AFTER="$(pm dump com.android.systemui 2>/dev/null | grep -m1 "status=")"
+if echo "$SYSUI_AFTER" | grep -q "status=speed"; then
+    echo "$CUR_STAMP" > "$STAMP_FILE" 2>/dev/null || true
+    touch "$LEGACY_MARKER" 2>/dev/null || true
+fi
 """,
         encoding="utf-8",
     )

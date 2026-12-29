@@ -269,7 +269,7 @@ class DeviceRunner:
         suite = "Graphics / Blur / Clock / AOT"
         self.section(suite)
 
-        _, marker = self.sh("[ -f /data/neva/.core_dexopt_v1 ] && echo yes || echo no")
+        _, marker = self.sh("([ -f /data/neva/.core_dexopt_stamp ] || [ -f /data/neva/.core_dexopt_v1 ]) && echo yes || echo no")
         bad_speed = []
         for pkg in CORE_SPEED_PKGS:
             _, st = self.sh(f'pm dump "{pkg}" 2>/dev/null | grep -m1 "status="')
