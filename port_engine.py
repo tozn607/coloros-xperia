@@ -943,6 +943,53 @@ class PortEngine:
         patched_ven.write_bytes(ven_data)
         del ven_data
 
+        if "install_vendor_bt_audio_aidl" in target_dev.get("vendor_patches", []):
+            aidl_dir = self.device_dir / "prebuilt" / "bt_audio_aidl"
+            debugfs_bin = next(
+                (
+                    c
+                    for c in (
+                        shutil.which("debugfs"),
+                        "/opt/homebrew/opt/e2fsprogs/sbin/debugfs",
+                        "/usr/local/opt/e2fsprogs/sbin/debugfs",
+                        "/sbin/debugfs",
+                    )
+                    if c and Path(c).exists()
+                ),
+                None,
+            )
+            assert debugfs_bin, "debugfs not found (install e2fsprogs)"
+            assert aidl_dir.is_dir(), f"Missing prebuilt dir: {aidl_dir}"
+            cmds = ["mkdir etc/vintf/manifest"]
+            files = sorted(p for p in aidl_dir.rglob("*") if p.is_file())
+            for f in files:
+                rel = f.relative_to(aidl_dir).as_posix()
+                sel_ctx = "u:object_r:vendor_configs_file:s0" if rel.endswith(".xml") else "u:object_r:vendor_file:s0"
+                cmds.extend([
+                    f"rm {rel}",
+                    f'write "{f.resolve()}" {rel}',
+                    f"set_inode_field {rel} mode 0100644",
+                    f"set_inode_field {rel} uid 0",
+                    f"set_inode_field {rel} gid 0",
+                    f'ea_set {rel} security.selinux "{sel_ctx}\\000"',
+                ])
+            with tempfile.NamedTemporaryFile("w", suffix=".debugfs", delete=False, encoding="utf-8") as cf:
+                cf.write("\n".join(cmds) + "\n")
+                cmd_file = Path(cf.name)
+            try:
+                subprocess.run([str(debugfs_bin), "-w", "-f", str(cmd_file), str(patched_ven)], check=True)
+                stat_chk = subprocess.run(
+                    [str(debugfs_bin), "-R", "stat lib/android.hardware.bluetooth.audio-impl.so", str(patched_ven)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=True,
+                )
+                assert "Type: regular" in stat_chk.stdout, "debugfs verification failed for android.hardware.bluetooth.audio-impl.so"
+                Logger.success(f"  [+] Injected {len(files)} AOSP AIDL BT audio HAL file(s) into vendor.img via debugfs")
+            finally:
+                cmd_file.unlink(missing_ok=True)
+
         if sparse and IMG2SIMG_BIN.exists():
             subprocess.run([str(IMG2SIMG_BIN), str(patched_ven), str(out_ven)], check=True)
             patched_ven.unlink(missing_ok=True)
