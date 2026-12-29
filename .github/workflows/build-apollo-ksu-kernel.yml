@@ -398,6 +398,7 @@ jobs:
           PY
 
       - name: Enable CONFIG_KSU in apollo defconfig and compile Image.gz-dtb
+        id: compile
         run: |
           DEFCONFIG=$(find kernel/arch/arm64/configs -name '*apollo*defconfig' -o -name '*tama*apollo*defconfig' | head -n 1)
           if [ -z "$DEFCONFIG" ]; then
@@ -456,8 +457,17 @@ jobs:
       - name: Optionally repack boot_ksu_apollo.img
         if: "${{ inputs.base_boot_url != '' }}"
         run: |
-          curl -L --fail "${{ inputs.base_boot_url }}" -o base_boot.img
-          curl -L --fail "https://github.com/topjohnwu/Magisk/releases/latest/download/Magisk-v28.1.apk" -o magisk.apk || true
+          URL="${{ inputs.base_boot_url }}"
+          if [[ ! "$URL" =~ ^https?:// ]]; then
+            echo "ERROR: base_boot_url must be a direct http(s):// URL to apollo boot.img (got: '$URL')"
+            exit 1
+          fi
+          curl -L --fail "$URL" -o base_boot.img
+          if ! head -c 8 base_boot.img | grep -q '^ANDROID!'; then
+            echo "ERROR: Downloaded base_boot.img is not a valid Android boot image (missing ANDROID! magic)."
+            exit 1
+          fi
+          curl -L --fail "https://github.com/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk" -o magisk.apk
           unzip -j magisk.apk lib/x86_64/libmagiskboot.so -d . && mv libmagiskboot.so magiskboot && chmod +x magiskboot
           ./magiskboot unpack base_boot.img
           cp artifacts/Image.gz-dtb kernel
@@ -465,6 +475,7 @@ jobs:
           ls -lh artifacts/boot_ksu_apollo.img
 
       - name: Upload kernel & boot artifacts
+        if: always() && steps.compile.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: apollo-ksu-kernel
