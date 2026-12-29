@@ -51,18 +51,25 @@ for c in 0 4; do
     [ -d "$ctl_dir" ] || continue
     echo 4 > "$ctl_dir/min_cpus" 2>/dev/null || true
     echo 4 > "$ctl_dir/max_cpus" 2>/dev/null || true
+done
+sleep 1
+for c in 0 4; do
+    ctl_dir="/sys/devices/system/cpu/cpu${c}/core_ctl"
+    [ -d "$ctl_dir" ] || continue
     echo 0 > "$ctl_dir/enable" 2>/dev/null || true
 done
 
 # Guard against incompatible Docomo (SO-05K) NXP NFC HAL crash & 1Hz INfc/default storm (no-op on working global NFC)
 if [ -x /vendor/bin/hw/android.hardware.nfc-service.nxp ]; then
     nfc_svc="$(getprop init.svc.vendor.nfc_hal_service 2>/dev/null || echo "")"
-    if [ ! -f /data/neva/.disable_nfc ] && { [ "$nfc_svc" != "running" ] || grep -ql "android.hardware.nfc-service.nxp" /data/tombstones/tombstone_* 2>/dev/null; }; then
+    if [ -f /data/neva/.disable_nfc ] || [ "$nfc_svc" != "running" ] || grep -ql "android.hardware.nfc-service.nxp" /data/tombstones/tombstone_* 2>/dev/null; then
         mkdir -p /data/neva 2>/dev/null || true
         touch /data/neva/.disable_nfc 2>/dev/null || true
         stop vendor.nfc_hal_service 2>/dev/null || true
         pm disable com.android.nfc 2>/dev/null || pm disable-user --user 0 com.android.nfc 2>/dev/null || true
         am force-stop com.android.nfc 2>/dev/null || true
+        nfc_pid="$(pidof com.android.nfc 2>/dev/null || echo "")"
+        [ -n "$nfc_pid" ] && kill -9 $nfc_pid 2>/dev/null || true
     fi
 fi
 """,
