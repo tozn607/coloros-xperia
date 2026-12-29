@@ -330,6 +330,12 @@ def _patch_common_jars(sys_inner: Path, logger):
         logger,
     )
 
+    patch_jar_methods(
+        sys_inner / "system_ext" / "framework" / "oplus-lbs-services.jar",
+        {("Lcom/android/server/location/aidl/OplusLocationAidlClient;", "bindOplusLocationService"): bytes.fromhex("12000f00")},
+        logger,
+    )
+
 
 def _patch_ion_file_contexts(sys_inner: Path, logger):
     """Restore /dev/ion -> ion_device label dropped from Android 17 plat_file_contexts."""
