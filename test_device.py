@@ -41,7 +41,8 @@ DEVICE_META = {
         "wp_group_dir": "/my_product/decouping_wallpaper/common/wallpaper_group/01_XperiaLoops",
         "wp_expected_count": 7,
         "wp_has_video": False,
-        "legacy_lwp_dir": "/system/product/app/XperiaLoopsLWP",
+        "lwp_pkg": "com.sonymobile.xperiaxlivewallpaper2",
+        "lwp_component": "com.sonymobile.xperiaxlivewallpaper2/com.sonymobile.xperiaxlivewallpaper2.XperiaXLiveWallpaperService",
         "camera_pkg": "com.sonyericsson.android.camera",
         "nfc_expected": "on",
     },
@@ -49,7 +50,8 @@ DEVICE_META = {
         "wp_group_dir": "/my_product/decouping_wallpaper/common/wallpaper_group/01_XperiaLiquid",
         "wp_expected_count": 7,
         "wp_has_video": True,
-        "legacy_lwp_dir": "/system/product/app/XperiaLiquidXZ2",
+        "lwp_pkg": "com.codex.xz2wallpapers",
+        "lwp_component": "com.codex.xz2wallpapers/com.codex.xz2wallpapers.VideoWallpaper$Black",
         "camera_pkg": "org.lineageos.aperture",
         "nfc_expected": "disabled",
     },
@@ -331,7 +333,7 @@ class DeviceRunner:
             self.sh('logcat -c && cmd wifi start-softap "NevaTestAP" wpa2 "12345678" -b 2')
             time.sleep(3.5)
             _, ap_ifaces = self.sh('ip -o addr show | grep -E "wlan[12]|ap|softap" | awk "{print \\$2,\\$4}"')
-            _, ap_errs = self.sh('logcat -d | grep -E "tetherpost_counters|prog_tethering_stats|iptablesRestoreFunction add v[46].*return -1"')
+            _, ap_errs = self.sh('logcat -d | grep -v "adbd" | grep -E "tetherpost_counters|prog_tethering_stats|iptablesRestoreFunction add v[46].*return -1"')
             self.sh("cmd wifi stop-softap")
             if self.codename == "apollo" and orig_wifi_on:
                 self.sh("cmd wifi set-wifi-enabled enabled && sleep 2")
@@ -409,19 +411,18 @@ class DeviceRunner:
             return
         expected = int(self.meta.get("wp_expected_count", 0))
         has_video = bool(self.meta.get("wp_has_video", False))
-        legacy_dir = self.meta.get("legacy_lwp_dir", "")
+        lwp_pkg = self.meta.get("lwp_pkg", "")
+        lwp_comp = self.meta.get("lwp_component", "")
 
         _, out = self.sh(
             f'echo "cfg=$([ -f {wp_dir}/wallpaper_config.json ] && echo yes || echo no)"; '
             f'echo "jpg=$(ls {wp_dir}/*.jpg 2>/dev/null | wc -l)"; '
-            f'echo "mp4=$(ls {wp_dir}/*.mp4 2>/dev/null | wc -l)"; '
-            f'echo "legacy=$([ -n "{legacy_dir}" ] && [ -e "{legacy_dir}" ] && echo yes || echo no)"'
+            f'echo "mp4=$(ls {wp_dir}/*.mp4 2>/dev/null | wc -l)"'
         )
         kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
         cfg_ok = kv.get("cfg") == "yes"
         jpg_cnt = int(kv.get("jpg", "0") or 0) if kv.get("jpg", "0").isdigit() else 0
         mp4_cnt = int(kv.get("mp4", "0") or 0) if kv.get("mp4", "0").isdigit() else 0
-        legacy_present = kv.get("legacy") == "yes"
 
         assets_ok = cfg_ok and jpg_cnt >= expected and (not has_video or mp4_cnt >= expected)
         detail = f"cfg={kv.get('cfg')} jpg={jpg_cnt}" + (f" mp4={mp4_cnt}" if has_video else "")
@@ -431,12 +432,24 @@ class DeviceRunner:
             "PASS" if assets_ok else "WARN",
             detail if assets_ok else f"{detail} - not integrated yet (rebuild required)",
         )
-        if legacy_dir:
+        if lwp_pkg:
+            _, pkg_path = self.sh(f"pm path {lwp_pkg}")
             self.record(
                 suite,
-                f"Legacy LWP APK removed ({Path(legacy_dir).name})",
-                "WARN" if legacy_present else "PASS",
-                "still present in /system/product/app (rebuild required)" if legacy_present else "removed",
+                f"Interactive Xperia LWP ({lwp_pkg})",
+                "PASS" if pkg_path else "WARN",
+                pkg_path or "not installed yet (rebuild required)",
+            )
+        if lwp_comp:
+            _, maps_xml = self.sh(
+                "grep -m1 'DefaultWallpaperComponent' /my_product/decouping_wallpaper/default/phone_color_default_theme_maps.xml 2>/dev/null"
+            )
+            comp_ok = lwp_comp in maps_xml
+            self.record(
+                suite,
+                "Default Xperia live wallpaper configured",
+                "PASS" if comp_ok else "WARN",
+                lwp_comp if comp_ok else (maps_xml.strip() or "missing <DefaultWallpaperComponent> (rebuild required)"),
             )
 
     def test_lwp_installed_only(self):
