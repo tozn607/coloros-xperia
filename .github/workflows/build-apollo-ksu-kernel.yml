@@ -162,6 +162,34 @@ jobs:
               assert old_obs in be_txt, "ERROR: could not match ksu_observer_init() in runtime/boot_event.c"
               boot_ev.write_text(be_txt.replace(old_obs, old_obs + "\n\ttrack_throne(false);", 1))
               print("[+] Added initial track_throne(false) after ksu_observer_init() in runtime/boot_event.c")
+
+          # Linux 4.9 SELinux AVC sync: export kernel latest_granting and reuse it in
+          # reset_avc_cache() instead of a local static ksu_avc_seqno=1 counter, which
+          # otherwise advances avc_cache.latest_notif past latest_granting and disables
+          # the entire AVC cache ("SELinux: avc:  seqno 1 < latest_notif 2" flood).
+          svc_c = Path("security/selinux/ss/services.c")
+          svc_txt = svc_c.read_text(errors="ignore")
+          if "static u32 latest_granting;" in svc_txt:
+              svc_c.write_text(svc_txt.replace("static u32 latest_granting;", "u32 latest_granting;", 1))
+              print("[+] Exported latest_granting in security/selinux/ss/services.c")
+          else:
+              assert "\nu32 latest_granting;" in svc_txt, "ERROR: could not match latest_granting in security/selinux/ss/services.c"
+
+          rules_c = ksu_root / "selinux" / "rules.c"
+          rules_txt = rules_c.read_text(errors="ignore")
+          old_seqno = (
+              "\tstatic u32 ksu_avc_seqno = 1;\n"
+              "\tu32 seqno = ++ksu_avc_seqno;"
+          )
+          new_seqno = (
+              "\textern u32 latest_granting;\n"
+              "\tu32 seqno = ++latest_granting;"
+          )
+          if old_seqno in rules_txt:
+              rules_c.write_text(rules_txt.replace(old_seqno, new_seqno, 1))
+              rules_txt = rules_c.read_text(errors="ignore")
+              print("[+] Synced reset_avc_cache() seqno with kernel latest_granting in selinux/rules.c")
+          assert "extern u32 latest_granting;" in rules_txt, "ERROR: extern u32 latest_granting; missing in selinux/rules.c"
           PY
 
           python3 - <<'PY'
