@@ -20,7 +20,8 @@
     "vendor_patches": [
       "hvdcp_opti_ubsan",
       "fix_vendor_qti_init_shell",
-      "fix_vendor_sensor_json_exec"
+      "fix_vendor_sensor_json_exec",
+      "disable_vendor_thermal_hotplug"
     ],
     "boot_cmdline_extra": "loglevel=4",
     "sync_boot_header_os_version": true

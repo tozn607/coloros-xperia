@@ -858,6 +858,33 @@ class PortEngine:
             ven_data = ven_data.replace(sjt_old, sjt_new, 1)
             Logger.success("  [+] Patched vendor.img in-place (init.qcom.rc: fix sensor_json_transfer.sh exec seclabel)")
 
+        if "disable_vendor_thermal_hotplug" in target_dev.get("vendor_patches", []):
+            therm_old = (
+                b"action_info 1766400+2553600+0+0+0+0+710000000+255+3+100000+0 "
+                b"1766400+2400000+0+0+0+1+710000000+228+3+100000+0 "
+                b"1766400+2323200+0+0+0+1+710000000+207+5+100000+0 "
+                b"1766400+2246400+0+0+1+1+710000000+177+5+003600+0 "
+                b"1766400+2092800+0+0+1+1+710000000+153+7+003600+0 "
+                b"1766400+1843200+0+0+1+1+710000000+130+7+003600+0 "
+                b"1766400+1536000+0+1+1+1+710000000+116+9+001800+0 "
+                b"1766400+1209600+0+1+1+1+710000000+86+10+001800+0"
+            )
+            therm_new = (
+                b"action_info 1766400+2553600+0+0+0+0+710000000+255+3+100000+0 "
+                b"1766400+2400000+0+0+0+0+710000000+228+3+100000+0 "
+                b"1766400+2323200+0+0+0+0+710000000+207+5+100000+0 "
+                b"1766400+2246400+0+0+0+0+710000000+177+5+003600+0 "
+                b"1766400+2092800+0+0+0+0+710000000+153+7+003600+0 "
+                b"1766400+1843200+0+0+0+0+710000000+130+7+003600+0 "
+                b"1766400+1536000+0+0+0+0+710000000+116+9+001800+0 "
+                b"1766400+1209600+0+0+0+0+710000000+86+10+001800+0"
+            )
+            assert len(therm_old) == len(therm_new)
+            therm_hits = ven_data.count(therm_old)
+            assert therm_hits == 1, f"Expected 1 msm-therm-adc_0 action_info line in vendor.img, found {therm_hits}"
+            ven_data = ven_data.replace(therm_old, therm_new, 1)
+            Logger.success("  [+] Patched vendor.img in-place (thermal-engine.conf: disable early 44.4C-50.5C hotplug_4..7 isolation)")
+
         zram_cfg = target_dev.get("zram_patch")
         if zram_cfg and zram_cfg.get("from") and zram_cfg.get("to"):
             zram_old = f"zramsize={zram_cfg['from']}".encode("ascii")
