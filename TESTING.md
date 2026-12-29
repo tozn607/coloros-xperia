@@ -2,6 +2,16 @@
 
 Reference checklist for live verification of ColorOS 17 (`PJE110_17.0.1.200` donor) builds on Sony Xperia targets.
 
+## Quick Automated Run (`./test_device.py`)
+
+```sh
+./test_device.py                       # Run full suite on all connected devices
+./test_device.py --quick               # Read-only fast checks (no toggles or app launches)
+./test_device.py --device apollo       # Run only on apollo
+./test_device.py --serial BH9069MN9A   # Target a specific ADB serial
+./test_device.py --json report.json    # Save structured JSON report
+```
+
 ## Target Devices
 
 | Codename | Device | Chipset | Kernel | Partition Layout | System FS | Default ADB Serial |
@@ -241,3 +251,14 @@ Results from live verification of `build_date=20261229` on both devices before t
 | HALs | Screenshot & ScreenRecorder | PASS | PASS | `screencap` succeeds; Oplus Screenshot/ScreenRecorder packages installed & enabled. |
 | Apps / Settings | Stock ColorOS apps (8 apps) | PASS | PASS | Gallery, FileManager, SoundRecorder, Clock, Calculator, Notes, Weather, Compass all alive, 0 crashes. |
 | Apps / Settings | Key Settings intents (9 screens) | PASS | PASS | All resolved and rendered without crashes. |
+
+---
+
+## Round 2 Additions (Pending Next Rebuild)
+
+- **Stock Live Wallpapers (`90ac6a1`)**:
+  - `poplar`: `com.sonymobile.xperiaxlivewallpaper2` (`Xperia+Loops+LWP+by+n0WhiteWallpapers.apk` -> `/system/product/app/XperiaLoopsLWP/`).
+  - `apollo`: `com.codex.xz2wallpapers` (`Xperia-Liquid-XZ2.apk` -> `/system/product/app/XperiaLiquidXZ2/`).
+- **OnePlus Red "1" Clock Style Default (`58cd375`)**: `oneplus_red_one_enable` defaulted to `0` once via `/data/neva/.red_one_clock_default_v1` (applied live on both devices).
+- **`IOplusLocation` AIDL Stub & UMS/MCS Log Suppression (`8bc39a7`)**: Stubbed `OplusLocationAidlClient.bindOplusLocationService()` in `oplus-lbs-services.jar` to stop missing `vendor.oplus.hardware.location.IOplusLocation/default` VINTF errors; silenced debloated `UMS.*` and `mcssdk---` tags.
+- **KernelSU Boot Override & `apollo` Workflow (`8086f91`)**: Added `--boot <PATH>` CLI flag and auto-detection for `input/boot_ksu_<device>.img` in `port_engine.py` / `neva.sh`, plus `.github/workflows/build-apollo-ksu-kernel.yml` to compile Linux 4.9 KernelSU-Next for `apollo` (note: `poplar` already ships with `KernelSU 33327`, while `apollo` stock Lineage 22.2 & Infinity-X kernels do not).
