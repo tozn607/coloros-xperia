@@ -77,6 +77,27 @@ jobs:
               new_txt = pat.sub(repl, txt)
               if new_txt != txt:
                   p.write_text(new_txt)
+
+          # Linux 4.9 compat: kvmalloc_array was added in Linux 4.12 (kvfree already exists in mm.h)
+          sym_res = ksu_root / "infra" / "symbol_resolver.c"
+          if sym_res.exists():
+              stxt = sym_res.read_text(errors="ignore")
+              if "kvmalloc_array(" in stxt and "static inline void *ksu_kvmalloc_array" not in stxt:
+                  compat = (
+                      "\n#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)\n"
+                      "#include <linux/vmalloc.h>\n"
+                      "static inline void *ksu_kvmalloc_array(size_t n, size_t size, gfp_t flags)\n"
+                      "{\n"
+                      "\tvoid *p = kmalloc_array(n, size, flags | __GFP_NOWARN);\n"
+                      "\treturn p ? p : vmalloc(n * size);\n"
+                      "}\n"
+                      "#define kvmalloc_array ksu_kvmalloc_array\n"
+                      "#endif\n"
+                  )
+                  anchor = "#include <linux/version.h>"
+                  if anchor in stxt:
+                      sym_res.write_text(stxt.replace(anchor, anchor + compat, 1))
+                      print("[+] Added Linux 4.9 kvmalloc_array compat in infra/symbol_resolver.c")
           PY
 
           python3 - <<'PY'
