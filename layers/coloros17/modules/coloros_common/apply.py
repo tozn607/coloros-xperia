@@ -278,6 +278,7 @@ def _patch_common_jars(sys_inner: Path, logger):
         ("Lcom/android/server/display/color/ColorDisplayServiceExtImpl;", "setColorModeExt"): bytes.fromhex("0e00"),
         ("Lcom/android/server/display/color/feature/OplusFeatureColorMode;", "updateColorMode"): bytes.fromhex("0e00"),
         ("Lcom/android/server/display/DisplayManagerServiceExtImpl;", "enterDCAndLowBrightnessModeLocked"): bytes.fromhex("0e00"),
+        ("Lcom/android/server/hans/OplusTrafficStats;", "handleUpdateTrafficStats"): bytes.fromhex("0e00"),
     }
     patch_jar_methods(sys_inner / "framework" / "oplus-services.jar", oplus_svc_patches, logger)
 

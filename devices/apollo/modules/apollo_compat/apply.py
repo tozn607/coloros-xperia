@@ -70,7 +70,6 @@ def _patch_apollo_jars(sys_inner: Path, logger):
                 "0104"
                 "0f04"
             ),
-            ("Lcom/android/server/hans/OplusTrafficStats;", "handleUpdateTrafficStats"): bytes.fromhex("0e00"),
         },
         logger,
     )
