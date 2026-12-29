@@ -32,6 +32,7 @@ coloros-xperia/
 │
 ├── layers/coloros17/                      # Shared OnePlus Ace 3 (PJE110) ColorOS 17 donor layer
 │   ├── config.json                        # Shared donor partitions, debloat, restore_del_apps, common props
+│   ├── neva_info.json                     # Shared ROM metadata (version, build_type, build_date, maintainer)
 │   ├── prebuilt/Phonesky.apk.zst          # Bundled Google Play Store APK (compressed once)
 │   └── modules/
 │       ├── oplus_merge/       [order=10]  # Merge system_ext/product/my_* into SAR + strip A/B OTA
@@ -42,12 +43,10 @@ coloros-xperia/
 └── devices/
     ├── poplar/                            # Sony Xperia XZ1
     │   ├── config.json
-    │   ├── neva_info.json
     │   ├── src/updater.c
     │   └── modules/poplar_compat/ [order=30]  # apply.py + linux419.py, overlays.py
     └── apollo/                            # Sony Xperia XZ2 Compact
         ├── config.json
-        ├── neva_info.json
         ├── src/updater.c
         └── modules/apollo_compat/ [order=30]  # apply.py + linux49.py, apex_ext4.py, overlays.py
 ```
@@ -62,7 +61,7 @@ Discovers `layers/coloros17/modules/*` and `devices/<codename>/modules/*`:
 2. **`[20] debloat`** — Restores `restore_del_apps` (extracting compressed `arm64-v8a` `.so` libs), applies `debloat` globs, purges stale dexpreopt/oat/vdex caches.
 3. **`[25] coloros_common`** — Applies donor-wide ColorOS 17 fixes (HAL/ELF ret-0 stubs, `Multimedia_Daemon_List.xml`, common JAR stubs, incompatible OPLUS service disables, Ace 3 feature XML strips, Play Store & CN GMS/WebView unblock, stock audio, static default wallpaper, `/data/neva/boot.log`, `/system/bin/neva_coloros_boot.sh`).
 4. **`[30] <device>_compat`** — Applies target-specific kernel, ISA, HAL, camera, NFC, SELinux CIL, and RRO overlay patches.
-5. **`[40] props`** — Injects `devices/<codename>/neva_info.json` (`ro.neva.*`) and merged `build_prop_tweaks`, plus 64-bit Zygote props when `app_process32` is absent.
+5. **`[40] props`** — Injects `layers/coloros17/neva_info.json` (`ro.neva.*`) and merged `build_prop_tweaks`, plus 64-bit Zygote props when `app_process32` is absent.
 
 ### Config Merging (`layers/coloros17/config.json` + `devices/<codename>/config.json`)
 - **`target_device` & top-level metadata:** Taken from `devices/<codename>/config.json`.

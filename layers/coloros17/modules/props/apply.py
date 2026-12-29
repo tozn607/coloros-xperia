@@ -44,7 +44,10 @@ def apply(context):
     target_dev = config.get("target_device", {})
     logger.info(f"Applying {rom_name} build properties & ADB debug tweaks...")
 
-    info_path = device_dir / "neva_info.json"
+    layer_dir = Path(context.get("layer_dir") or (base_dir / "layers" / "coloros17"))
+    info_path = layer_dir / "neva_info.json"
+    if not info_path.exists():
+        info_path = device_dir / "neva_info.json"
     if not info_path.exists():
         info_path = base_dir / "neva_info.json"
     info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else {}
@@ -53,8 +56,8 @@ def apply(context):
     build_date = info.get("build_date") or time.strftime("%Y%m%d")
     build_type = info.get("build_type", "Alpha")
     maintainer = info.get("maintainer", "tozn")
-    device_codename = info.get("device_codename") or target_dev.get("codename", "xperia")
-    device_name = info.get("device_name") or target_dev.get("name", "Sony Xperia")
+    device_codename = target_dev.get("codename") or info.get("device_codename") or "xperia"
+    device_name = config.get("device_name") or target_dev.get("name") or info.get("device_name") or "Sony Xperia"
     timestamp = str(int(time.time()))
 
     neva_props = [

@@ -170,7 +170,7 @@ class PortEngine:
 
     def update_build_date(self):
         today_str = datetime.datetime.now().strftime("%Y%m%d")
-        info_path = self.device_dir / "neva_info.json"
+        info_path = LAYER_DIR / "neva_info.json"
         info = {}
         if info_path.exists():
             try:
@@ -1053,9 +1053,11 @@ class PortEngine:
     # Stage 8: Package Output (img / zip)
     # ------------------------------------------------------------------
     def _get_release_name(self) -> str:
-        info_path = self.device_dir / "neva_info.json"
+        info_path = LAYER_DIR / "neva_info.json"
+        if not info_path.exists():
+            info_path = self.device_dir / "neva_info.json"
         info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else {}
-        codename = info.get("device_codename") or self.device
+        codename = self.config.get("target_device", {}).get("codename") or info.get("device_codename") or self.device
         ver = info.get("rom_version", "17.0.1")
         bdate = info.get("build_date") or datetime.datetime.now().strftime("%Y%m%d")
         return f"coloros-{codename}-{ver}-{bdate}"
