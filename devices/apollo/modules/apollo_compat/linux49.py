@@ -270,13 +270,13 @@ def _patch_libprocessgroup_setup(sys_inner: Path, logger):
             logger.info(f"  [+] Stripped cpuset_v2_mode from {rel_path}")
 
 
-def _patch_libui_gralloc2(sys_inner: Path, logger):
+def _patch_libui_gralloc2_in_root(root_dir: Path, logger, label_prefix: str = ""):
     """Bypass API > 35 Gralloc4+ gate in libui.so so Gralloc 2.1 mapper works on apollo."""
     specs = {
         "lib64/libui.so": [
-            (bytes.fromhex("f9b200941f8c0071ac050054"), bytes.fromhex("f9b200941f8c00711f2003d5")),
-            (bytes.fromhex("2fb000941f8c0071ac030054"), bytes.fromhex("2fb000941f8c00711f2003d5")),
-            (bytes.fromhex("b82400941f8c00716c000054"), bytes.fromhex("b82400941f8c00711f2003d5")),
+            (bytes.fromhex("1f8c0071ac050054"), bytes.fromhex("1f8c00711f2003d5")),
+            (bytes.fromhex("1f8c0071ac030054"), bytes.fromhex("1f8c00711f2003d5")),
+            (bytes.fromhex("1f8c00716c000054"), bytes.fromhex("1f8c00711f2003d5")),
         ],
         "lib/libui.so": [
             (bytes.fromhex("24f03eea23281bdc"), bytes.fromhex("24f03eea232800bf")),
@@ -284,22 +284,47 @@ def _patch_libui_gralloc2(sys_inner: Path, logger):
         ],
     }
     for rel_path, pairs in specs.items():
-        so_path = sys_inner / rel_path
+        so_path = root_dir / rel_path
         if not so_path.exists() or so_path.is_symlink():
             continue
         data = so_path.read_bytes()
         patched = 0
         for old_b, new_b in pairs:
             assert len(old_b) == len(new_b)
-            if new_b in data and old_b not in data:
-                continue
             hits = data.count(old_b)
-            assert hits == 1, f"Expected 1 occurrence of {old_b.hex()} in {rel_path}, found {hits}"
+            if hits == 0 and new_b in data:
+                continue
+            assert hits == 1, f"Expected 1 occurrence of {old_b.hex()} in {label_prefix}{rel_path}, found {hits}"
             data = data.replace(old_b, new_b, 1)
             patched += 1
         if patched:
             so_path.write_bytes(data)
-            logger.info(f"  [+] Bypassed API>35 gralloc4+ gate ({patched} site(s)) in {rel_path}")
+            logger.info(f"  [+] Bypassed API>35 gralloc4+ gate ({patched} site(s)) in {label_prefix}{rel_path}")
+
+
+def _patch_libui_gralloc2(sys_inner: Path, logger):
+    """Bypass API > 35 Gralloc4+ gate in /system/lib{,64}/libui.so so Gralloc 2.1 mapper works on apollo."""
+    _patch_libui_gralloc2_in_root(sys_inner, logger)
+
+
+def _patch_apex_linux49_libs(apex_name: str, payload_root: Path, logger):
+    """Patch bundled Linux 4.9-incompatible libs inside media/swcodec APEX payloads."""
+    if apex_name == "com.android.media.swcodec.apex":
+        _patch_libui_gralloc2_in_root(payload_root, logger, "swcodec/")
+        for rel_path in ("lib64/libcutils.so", "lib/libcutils.so"):
+            so_path = payload_root / rel_path
+            if so_path.exists() and not so_path.is_symlink():
+                patch_elf_symbol_ret0(so_path, "_Z9use_memfdv", logger, f"swcodec/{rel_path} (use_memfd)")
+        dmabuf_sym = "_ZN15BufferAllocator13DmabufSetNameEjRKNSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEE"
+        for rel_path in ("lib64/libdmabufheap.so", "lib/libdmabufheap.so"):
+            so_path = payload_root / rel_path
+            if so_path.exists() and not so_path.is_symlink():
+                patch_elf_symbol_ret0(so_path, dmabuf_sym, logger, f"swcodec/{rel_path} (BufferAllocator::DmabufSetName)")
+    elif apex_name == "com.android.media.apex":
+        for rel_path in ("lib64/libcutils.so", "lib/libcutils.so"):
+            so_path = payload_root / rel_path
+            if so_path.exists() and not so_path.is_symlink():
+                patch_elf_symbol_ret0(so_path, "_Z9use_memfdv", logger, f"media/{rel_path} (use_memfd)")
 
 
 def _patch_gpuservice_ebpf(sys_inner: Path, logger):

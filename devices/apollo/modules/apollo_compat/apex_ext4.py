@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from devices.apollo.modules.apollo_compat.linux49 import (
+    _patch_apex_linux49_libs,
     _patch_bionic_file,
     _patch_service_connectivity_jar,
 )
@@ -44,7 +45,9 @@ def _convert_single_erofs_apex(
     is_runtime = apex_path.name == "com.android.runtime.apex"
     is_uprobestats = apex_path.name == "com.android.uprobestats.apex"
     is_tethering = apex_path.name == "com.android.tethering.apex"
-    if not is_erofs and not is_runtime and not is_uprobestats and not is_tethering:
+    is_swcodec = apex_path.name == "com.android.media.swcodec.apex"
+    is_media = apex_path.name == "com.android.media.apex"
+    if not is_erofs and not is_runtime and not is_uprobestats and not is_tethering and not is_swcodec and not is_media:
         return "skip"
 
     with tempfile.TemporaryDirectory(prefix=f"apex_{apex_path.stem}_") as td:
@@ -71,6 +74,8 @@ def _convert_single_erofs_apex(
             shutil.rmtree(payload_root / "etc" / "bpf", ignore_errors=True)
         if is_tethering:
             _patch_service_connectivity_jar(payload_root / "javalib" / "service-connectivity.jar", logger)
+        if is_swcodec or is_media:
+            _patch_apex_linux49_libs(apex_path.name, payload_root, logger)
 
         shutil.rmtree(payload_root / "lost+found", ignore_errors=True)
 
