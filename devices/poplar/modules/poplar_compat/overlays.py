@@ -64,6 +64,11 @@ for c in 0 4; do
     [ -w "$gov_dir/iowait_boost_enable" ] && echo 1 > "$gov_dir/iowait_boost_enable" 2>/dev/null || true
     echo 40000 > "$gov_dir/down_rate_limit_us" 2>/dev/null || true
 done
+
+# Enable prefer_idle for UI/SurfaceFlinger groups on Linux 4.19 vendor_sched (matches apollo schedtune.prefer_idle=1)
+echo 1 > /proc/vendor_sched/ta_prefer_idle 2>/dev/null || true
+echo 1 > /proc/vendor_sched/fg_prefer_idle 2>/dev/null || true
+echo 1 > /proc/vendor_sched/sf_prefer_idle 2>/dev/null || true
 """,
         encoding="utf-8",
     )
