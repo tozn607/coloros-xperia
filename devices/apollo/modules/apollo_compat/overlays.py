@@ -38,10 +38,11 @@ for c in 0 4; do
 done
 
 # Tune SDM845 WALT migration & schedtune so UI/RenderThread bursts utilize Gold cores instead of stalling on Silver
-echo 65 > /proc/sys/kernel/sched_upmigrate 2>/dev/null || true
+# Write downmigrate before upmigrate (Linux 4.9 WALT rejects up < current down with EINVAL)
 echo 45 > /proc/sys/kernel/sched_downmigrate 2>/dev/null || true
-echo 80 > /proc/sys/kernel/sched_group_upmigrate 2>/dev/null || true
+echo 65 > /proc/sys/kernel/sched_upmigrate 2>/dev/null || true
 echo 65 > /proc/sys/kernel/sched_group_downmigrate 2>/dev/null || true
+echo 80 > /proc/sys/kernel/sched_group_upmigrate 2>/dev/null || true
 echo 15 > /dev/stune/top-app/schedtune.boost 2>/dev/null || true
 echo 5 > /dev/stune/foreground/schedtune.boost 2>/dev/null || true
 
