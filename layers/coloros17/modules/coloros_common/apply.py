@@ -191,6 +191,13 @@ def _patch_oplus_netd_and_servicemanager(sys_inner: Path, logger):
             bytes.fromhex("082040391f050071a10f00543f2303d5ff8301d1fd7b03a9"),
             bytes.fromhex("082040391f0500717d0000143f2303d5ff8301d1fd7b03a9"),
         ),
+        (
+            sys_inner / "bin" / "netd",
+            "netd TetherController forward_stats BPF",
+            # NOP bl 0x6f844 (skip OPLUS tetherpost_counters -m bpf /sys/fs/bpf/prog_tethering_stats_skfilter_forward_stats_{tx,rx} rule that fails iptables-restore on legacy kernels)
+            bytes.fromhex("e00313aae10315aae20314aa0b020094e0fcff90"),
+            bytes.fromhex("e00313aae10315aae20314aa1f2003d5e0fcff90"),
+        ),
     ]
     for path, label, old, new in targets:
         if not path.exists() or path.is_symlink():
