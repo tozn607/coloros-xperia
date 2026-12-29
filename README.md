@@ -15,7 +15,7 @@ See [STRUCTURE.md](STRUCTURE.md) for the repository layout, module pipeline, and
 - [Telegram Updates Channel](https://t.me/ping2109posts)
 - [Telegram Support Group](https://t.me/ping2109chat)
 
-<img width="1280" height="851" alt="DSC01013 Large" src="https://github.com/user-attachments/assets/35db0105-0afb-44f9-a517-7d3675f5cecc" />
+<img width="1280" height="851" alt="DSC01245 Large" src="https://github.com/user-attachments/assets/6c5aaafc-4c35-4726-bf43-e9d3b3adaf21" />
 
 ## Quick Start
 
