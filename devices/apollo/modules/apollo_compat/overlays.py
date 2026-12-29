@@ -37,6 +37,14 @@ for c in 0 4; do
     echo 40000 > "$gov_dir/down_rate_limit_us" 2>/dev/null || true
 done
 
+# Tune SDM845 WALT migration & schedtune so UI/RenderThread bursts utilize Gold cores instead of stalling on Silver
+echo 65 > /proc/sys/kernel/sched_upmigrate 2>/dev/null || true
+echo 45 > /proc/sys/kernel/sched_downmigrate 2>/dev/null || true
+echo 80 > /proc/sys/kernel/sched_group_upmigrate 2>/dev/null || true
+echo 65 > /proc/sys/kernel/sched_group_downmigrate 2>/dev/null || true
+echo 15 > /dev/stune/top-app/schedtune.boost 2>/dev/null || true
+echo 5 > /dev/stune/foreground/schedtune.boost 2>/dev/null || true
+
 # Keep all SDM845 cores un-isolated (disable Qualcomm core_ctl isolation which breaks sched_setaffinity / benchmarks)
 for c in 0 4; do
     ctl_dir="/sys/devices/system/cpu/cpu${c}/core_ctl"
