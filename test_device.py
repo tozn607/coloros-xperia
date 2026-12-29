@@ -2,6 +2,20 @@
 """
 Automated ADB live verification suite for ColorOS 17 Sony Xperia ports (poplar, apollo).
 
+Suites covered:
+  1. Boot & Stability: build date, provisioning, FindMyPhone, init services, crash buffer,
+     tombstones, kernel panics/oops, IThermal/default VINTF poll spam.
+  2. CPU / Thermal / Scheduler: 8/8 online & unisolated CPUs, taskset pinning, apollo
+     core_ctl & thermal-engine early hotplug, WALT/schedtune, poplar vendor_sched.
+  3. Graphics / Blur / Clock / AOT: Core UI dexopt status, SurfaceFlinger 60Hz tuning,
+     flagship blur enabled, Red '1' clock default OFF.
+  4. Connectivity & Radios: Wi-Fi STA, Bluetooth toggle/MAC/0-crash, SoftAP/netd BPF,
+     Cellular RIL/baseband, GNSS/GPS, NFC.
+  5. Hardware HALs & Peripherals: Camera HAL, Sensors, Fingerprint HIDL, Audio/OMX,
+     Vibrator, Backlight/Night Display, DRM daemons, WebView, Screencap, KernelSU.
+  6. Apps, Wallpapers & Settings: Native ColorOS Xperia wallpaper group & legacy APK
+     removal, stock app launches, Camera launch, Settings intents, post-test crash check.
+
 Usage:
   ./test_device.py                       # Test all connected devices (full suite)
   ./test_device.py --quick               # Read-only fast checks (no toggles/launches)
@@ -24,12 +38,18 @@ from typing import List, Optional, Tuple
 
 DEVICE_META = {
     "poplar": {
-        "lwp_pkg": "com.sonymobile.xperiaxlivewallpaper2",
+        "wp_group_dir": "/my_product/decouping_wallpaper/common/wallpaper_group/01_XperiaLoops",
+        "wp_expected_count": 7,
+        "wp_has_video": False,
+        "legacy_lwp_dir": "/system/product/app/XperiaLoopsLWP",
         "camera_pkg": "com.sonyericsson.android.camera",
         "nfc_expected": "on",
     },
     "apollo": {
-        "lwp_pkg": "com.codex.xz2wallpapers",
+        "wp_group_dir": "/my_product/decouping_wallpaper/common/wallpaper_group/01_XperiaLiquid",
+        "wp_expected_count": 7,
+        "wp_has_video": True,
+        "legacy_lwp_dir": "/system/product/app/XperiaLiquidXZ2",
         "camera_pkg": "org.lineageos.aperture",
         "nfc_expected": "disabled",
     },
@@ -358,7 +378,7 @@ class DeviceRunner:
         omx_cnt = int(omx) if omx.isdigit() else 0
         self.record(suite, "Audio HAL & HW OMX codecs", "PASS" if "Hardware status: 0" in audio and omx_cnt >= 4 else "WARN", f"{audio}, OMX.qcom={omx_cnt}")
 
-        _, vib = self.sh('dumpsys vibrator_manager | grep -m1 "vibratorIds"')
+        _, vib = self.sh('dumpsys vibrator_manager 2>/dev/null | grep -m1 "vibratorIds" | grep -v "Broken pipe"')
         self.record(suite, "Vibrator HAL", "PASS" if "0" in vib else "WARN", vib or "unknown")
 
         _, bl = self.sh("cat /sys/class/leds/lcd-backlight/brightness /sys/class/backlight/*/brightness 2>/dev/null | head -n 1")
@@ -383,23 +403,53 @@ class DeviceRunner:
         _, ksu = self.sh('zcat /proc/config.gz 2>/dev/null | grep -m1 "^CONFIG_KSU=y" || dmesg | grep -m1 -i "welcome to KernelSU"')
         self.record(suite, "KernelSU kernel", "PASS" if ksu else "WARN", ksu or "not present (stock Lineage kernel)")
 
+    def check_xperia_wallpapers(self, suite: str):
+        wp_dir = self.meta.get("wp_group_dir")
+        if not wp_dir:
+            return
+        expected = int(self.meta.get("wp_expected_count", 0))
+        has_video = bool(self.meta.get("wp_has_video", False))
+        legacy_dir = self.meta.get("legacy_lwp_dir", "")
+
+        _, out = self.sh(
+            f'echo "cfg=$([ -f {wp_dir}/wallpaper_config.json ] && echo yes || echo no)"; '
+            f'echo "jpg=$(ls {wp_dir}/*.jpg 2>/dev/null | wc -l)"; '
+            f'echo "mp4=$(ls {wp_dir}/*.mp4 2>/dev/null | wc -l)"; '
+            f'echo "legacy=$([ -n "{legacy_dir}" ] && [ -e "{legacy_dir}" ] && echo yes || echo no)"'
+        )
+        kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        cfg_ok = kv.get("cfg") == "yes"
+        jpg_cnt = int(kv.get("jpg", "0") or 0) if kv.get("jpg", "0").isdigit() else 0
+        mp4_cnt = int(kv.get("mp4", "0") or 0) if kv.get("mp4", "0").isdigit() else 0
+        legacy_present = kv.get("legacy") == "yes"
+
+        assets_ok = cfg_ok and jpg_cnt >= expected and (not has_video or mp4_cnt >= expected)
+        detail = f"cfg={kv.get('cfg')} jpg={jpg_cnt}" + (f" mp4={mp4_cnt}" if has_video else "")
+        self.record(
+            suite,
+            f"Native Xperia wallpapers ({Path(wp_dir).name})",
+            "PASS" if assets_ok else "WARN",
+            detail if assets_ok else f"{detail} - not integrated yet (rebuild required)",
+        )
+        if legacy_dir:
+            self.record(
+                suite,
+                f"Legacy LWP APK removed ({Path(legacy_dir).name})",
+                "WARN" if legacy_present else "PASS",
+                "still present in /system/product/app (rebuild required)" if legacy_present else "removed",
+            )
+
     def test_lwp_installed_only(self):
-        suite = "Live Wallpaper"
+        suite = "Wallpapers"
         self.section(suite)
-        lwp = self.meta.get("lwp_pkg")
-        if lwp:
-            _, path = self.sh(f"pm path {lwp}")
-            self.record(suite, f"Stock LWP ({lwp})", "PASS" if path else "WARN", path or "not installed yet (rebuild required)")
+        self.check_xperia_wallpapers(suite)
 
-    # 6. Stock Apps, Live Wallpapers & Settings
+    # 6. Stock Apps, Native Wallpapers & Settings
     def test_apps_lwp_and_settings(self):
-        suite = "Apps, Live Wallpapers & Settings"
+        suite = "Apps, Wallpapers & Settings"
         self.section(suite)
 
-        lwp = self.meta.get("lwp_pkg")
-        if lwp:
-            _, path = self.sh(f"pm path {lwp}")
-            self.record(suite, f"Stock LWP ({lwp})", "PASS" if path else "WARN", path or "not installed yet (rebuild required)")
+        self.check_xperia_wallpapers(suite)
 
         self.sh("input keyevent KEYCODE_WAKEUP && wm dismiss-keyguard && logcat -b crash -c")
 
@@ -435,7 +485,7 @@ class DeviceRunner:
         for act in SETTINGS_INTENTS:
             self.sh(f"am start -a {act} >/dev/null 2>&1")
             time.sleep(0.6)
-            _, top = self.sh('dumpsys activity activities | grep -m1 topResumedActivity')
+            _, top = self.sh('dumpsys activity activities 2>/dev/null | grep -m1 topResumedActivity | grep -v "Broken pipe"')
             if "com.android.launcher" in top:
                 bad_intents.append(act.rsplit(".", 1)[-1])
         self.sh("input keyevent KEYCODE_HOME")
