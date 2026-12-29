@@ -426,3 +426,32 @@ def port_sony_camera(
     patch_sony_surface_alloc(dst_lib64 / "libcacao_client.so", logger)
 
     logger.info(f"  [+] Ported Sony Camera ({copied_apps} app(s), {ported_libs} native lib64 deps, Sony JARs & permissions)")
+
+
+def install_device_live_wallpaper(
+    sys_inner: Path,
+    base_dir: Path,
+    device_dir: Path,
+    apk_filename: str,
+    install_name: str,
+    logger,
+):
+    """Install a device-specific stock Xperia live wallpaper APK into /system/product/app/<install_name>/."""
+    candidates = [
+        base_dir / "input" / apk_filename,
+        base_dir.parent / "input" / apk_filename,
+        device_dir / "prebuilt" / apk_filename,
+    ]
+    src = next((c for c in candidates if c.exists()), None)
+    if not src:
+        logger.warn(f"  [!] Stock live wallpaper APK not found ({apk_filename}); skipping {install_name}")
+        return False
+
+    dst_dir = sys_inner / "product" / "app" / install_name
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    dst_dir.chmod(0o755)
+    dst_apk = dst_dir / f"{install_name}.apk"
+    shutil.copy2(src, dst_apk)
+    dst_apk.chmod(0o644)
+    logger.info(f"  [+] Installed stock live wallpaper ({src.name}) -> /system/product/app/{install_name}/{install_name}.apk")
+    return True
