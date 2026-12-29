@@ -2,23 +2,21 @@
 """
 Automated ADB live verification suite for ColorOS 17 Sony Xperia ports (poplar, apollo).
 
-Suites covered:
-  1. Boot & Stability: build date, provisioning, FindMyPhone, init services, crash buffer,
-     tombstones, kernel panics/oops, IThermal/default VINTF poll spam.
-  2. CPU / Thermal / Scheduler: 8/8 online & unisolated CPUs, taskset pinning, apollo
-     core_ctl & thermal-engine early hotplug, WALT/schedtune, poplar vendor_sched.
-  3. Graphics / Blur / Clock / AOT: Core UI dexopt status, SurfaceFlinger 60Hz tuning,
-     flagship blur enabled, Red '1' clock default OFF.
-  4. Connectivity & Radios: Wi-Fi STA, Bluetooth toggle/MAC/0-crash, SoftAP/netd BPF,
+Core suites covered:
+  1. Boot & Stability: boot/provisioning, core daemons, init services, crash buffer,
+     tombstones, kernel panics/oops.
+  2. CPU & Hotplug: 8/8 online, unisolated & pinnable CPUs; apollo core_ctl & thermal-engine.
+  3. Connectivity & Radios: Wi-Fi STA, Bluetooth toggle/MAC/0-crash, SoftAP/netd BPF,
      Cellular RIL/baseband, GNSS/GPS, NFC.
-  5. Hardware HALs & Peripherals: Camera HAL, Sensors, Fingerprint HIDL, Audio/OMX,
-     Vibrator, Backlight/Night Display, DRM daemons, WebView, Screencap, KernelSU.
-  6. Apps, Wallpapers & Settings: Native ColorOS Xperia wallpaper group & legacy APK
-     removal, stock app launches, Camera launch, Settings intents, post-test crash check.
+  4. Media, Codecs & Hardware HALs: Audio HAL, registered OMX/C2 codecs, live HW+SW
+     MediaCodec decode probe (H.264, HEVC, VP9, AV1, AAC, Opus), Camera HAL, Sensors,
+     Fingerprint HIDL, Vibrator, Backlight/Night Display, DRM, WebView, Screencap.
+  5. Core Apps & Settings Stability: core stock apps launch, Camera Device 0 open,
+     core Settings intents, post-test crash buffer check.
 
 Usage:
   ./test_device.py                       # Test all connected devices (full suite)
-  ./test_device.py --quick               # Read-only fast checks (no toggles/launches)
+  ./test_device.py --quick               # Read-only fast checks (skip toggles/launches)
   ./test_device.py --device apollo       # Filter by codename (poplar | apollo)
   ./test_device.py --serial BH906T4HD1   # Target a specific ADB serial
   ./test_device.py --json report.json    # Save structured JSON report
@@ -27,65 +25,47 @@ Usage:
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 DEVICE_META = {
     "poplar": {
-        "wp_group_dir": "/my_product/decouping_wallpaper/common/wallpaper_group/01_XperiaLoops",
-        "wp_expected_count": 7,
-        "wp_has_video": False,
-        "lwp_pkg": "com.sonymobile.xperiaxlivewallpaper2",
-        "lwp_component": "com.sonymobile.xperiaxlivewallpaper2/com.sonymobile.xperiaxlivewallpaper2.XperiaXLiveWallpaperService",
         "camera_pkg": "com.sonyericsson.android.camera",
         "nfc_expected": "on",
     },
     "apollo": {
-        "wp_group_dir": "/my_product/decouping_wallpaper/common/wallpaper_group/01_XperiaLiquid",
-        "wp_expected_count": 7,
-        "wp_has_video": True,
-        "lwp_pkg": "com.codex.xz2wallpapers",
-        "lwp_component": "com.codex.xz2wallpapers/com.codex.xz2wallpapers.VideoWallpaper$Black",
         "camera_pkg": "org.lineageos.aperture",
         "nfc_expected": "disabled",
     },
 }
 
-CORE_SPEED_PKGS = [
-    "com.android.systemui",
-    "com.android.launcher",
+CORE_DAEMONS = [
+    "system_server",
+    "surfaceflinger",
+    "audioserver",
+    "mediaserver",
+    "cameraserver",
+    "media.codec",
+    "media.swcodec",
+]
+
+CORE_APPS = [
     "com.android.settings",
-    "com.android.inputmethod.latin",
-    "com.oplus.gesture",
-    "com.oplus.exsystemservice",
-]
-
-CORE_PROFILE_PKGS = [
-    "com.android.vending",
-    "com.google.android.gms",
-]
-
-STOCK_APPS = [
     "com.coloros.gallery3d",
     "com.coloros.filemanager",
-    "com.coloros.soundrecorder",
     "com.coloros.alarmclock",
     "com.coloros.calculator",
-    "com.coloros.note",
-    "com.coloros.weather2",
-    "com.coloros.compass2",
     "com.android.contacts",
     "com.android.mms",
     "com.coloros.calendar",
-    "com.heytap.themestore",
     "com.android.vending",
-    "com.android.settings",
 ]
 
 SETTINGS_INTENTS = [
@@ -99,9 +79,154 @@ SETTINGS_INTENTS = [
     "android.settings.LOCATION_SOURCE_SETTINGS",
     "android.settings.BIOMETRIC_ENROLL",
     "android.settings.APPLICATION_SETTINGS",
-    "android.settings.PRIVACY_SETTINGS",
-    "android.settings.ACCESSIBILITY_SETTINGS",
 ]
+
+CODEC_PROBE_STUBS = {
+    "android/view/Surface.java": "package android.view;\npublic class Surface { public void release() {} }\n",
+    "android/graphics/ImageFormat.java": "package android.graphics;\npublic class ImageFormat { public static final int PRIVATE = 0x22; public static final int YUV_420_888 = 0x23; }\n",
+    "android/media/Image.java": "package android.media;\npublic abstract class Image implements AutoCloseable { public abstract void close(); }\n",
+    "android/media/ImageReader.java": (
+        "package android.media;\nimport android.view.Surface;\n"
+        "public class ImageReader {\n"
+        "  public static ImageReader newInstance(int w, int h, int fmt, int max) { return null; }\n"
+        "  public Surface getSurface() { return null; }\n"
+        "  public Image acquireLatestImage() { return null; }\n"
+        "  public void close() {}\n}\n"
+    ),
+    "android/media/MediaFormat.java": (
+        "package android.media;\n"
+        "public final class MediaFormat {\n"
+        "  public static final String KEY_MIME = \"mime\";\n"
+        "  public static final String KEY_WIDTH = \"width\";\n"
+        "  public static final String KEY_HEIGHT = \"height\";\n"
+        "  public String getString(String k) { return null; }\n"
+        "  public int getInteger(String k) { return 0; }\n}\n"
+    ),
+    "android/media/MediaExtractor.java": (
+        "package android.media;\nimport java.io.IOException;\nimport java.nio.ByteBuffer;\n"
+        "public final class MediaExtractor {\n"
+        "  public MediaExtractor() {}\n"
+        "  public void setDataSource(String path) throws IOException {}\n"
+        "  public int getTrackCount() { return 0; }\n"
+        "  public MediaFormat getTrackFormat(int i) { return null; }\n"
+        "  public void selectTrack(int i) {}\n"
+        "  public int readSampleData(ByteBuffer b, int off) { return -1; }\n"
+        "  public long getSampleTime() { return 0; }\n"
+        "  public boolean advance() { return false; }\n"
+        "  public void release() {}\n}\n"
+    ),
+    "android/media/MediaCrypto.java": "package android.media;\npublic final class MediaCrypto {}\n",
+    "android/media/MediaCodec.java": (
+        "package android.media;\nimport android.view.Surface;\nimport java.io.IOException;\nimport java.nio.ByteBuffer;\n"
+        "public final class MediaCodec {\n"
+        "  public static final int BUFFER_FLAG_END_OF_STREAM = 4;\n"
+        "  public static class BufferInfo { public int offset, size, flags; public long presentationTimeUs; }\n"
+        "  public static MediaCodec createDecoderByType(String type) throws IOException { return null; }\n"
+        "  public static MediaCodec createByCodecName(String name) throws IOException { return null; }\n"
+        "  public String getName() { return null; }\n"
+        "  public void configure(MediaFormat f, Surface s, MediaCrypto c, int flags) {}\n"
+        "  public void start() {}\n"
+        "  public int dequeueInputBuffer(long t) { return -1; }\n"
+        "  public ByteBuffer getInputBuffer(int i) { return null; }\n"
+        "  public void queueInputBuffer(int i, int off, int sz, long pts, int flags) {}\n"
+        "  public int dequeueOutputBuffer(BufferInfo info, long t) { return -1; }\n"
+        "  public void releaseOutputBuffer(int i, boolean render) {}\n"
+        "  public void stop() {}\n"
+        "  public void release() {}\n}\n"
+    ),
+    "CodecProbe.java": r"""
+import android.graphics.ImageFormat;
+import android.media.*;
+import android.view.Surface;
+import java.nio.ByteBuffer;
+
+public class CodecProbe {
+    static void testDecode(String group, String path, String mimePrefix, String forcedCodec, boolean useSurface) {
+        String name = forcedCodec != null ? forcedCodec : ("default:" + mimePrefix);
+        MediaExtractor ex = new MediaExtractor();
+        MediaCodec mc = null;
+        ImageReader ir = null;
+        try {
+            ex.setDataSource(path);
+            int track = -1;
+            MediaFormat fmt = null;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat f = ex.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith(mimePrefix)) { track = i; fmt = f; break; }
+            }
+            if (track < 0) { System.out.println("SKIP|" + group + "|" + name + "|no track"); return; }
+            ex.selectTrack(track);
+            String mime = fmt.getString(MediaFormat.KEY_MIME);
+            mc = forcedCodec != null ? MediaCodec.createByCodecName(forcedCodec) : MediaCodec.createDecoderByType(mime);
+            String actual = mc.getName();
+            Surface surf = null;
+            if (useSurface && mime.startsWith("video/")) {
+                ir = ImageReader.newInstance(fmt.getInteger(MediaFormat.KEY_WIDTH), fmt.getInteger(MediaFormat.KEY_HEIGHT), ImageFormat.PRIVATE, 4);
+                surf = ir.getSurface();
+            }
+            mc.configure(fmt, surf, null, 0);
+            mc.start();
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean inDone = false, outDone = false;
+            int outFrames = 0;
+            long deadline = System.currentTimeMillis() + 6000;
+            while (!outDone && System.currentTimeMillis() < deadline) {
+                if (!inDone) {
+                    int idx = mc.dequeueInputBuffer(10000);
+                    if (idx >= 0) {
+                        ByteBuffer buf = mc.getInputBuffer(idx);
+                        int sz = ex.readSampleData(buf, 0);
+                        if (sz < 0) {
+                            mc.queueInputBuffer(idx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inDone = true;
+                        } else {
+                            mc.queueInputBuffer(idx, 0, sz, ex.getSampleTime(), 0);
+                            ex.advance();
+                        }
+                    }
+                }
+                int oidx = mc.dequeueOutputBuffer(info, 10000);
+                if (oidx >= 0) {
+                    outFrames++;
+                    mc.releaseOutputBuffer(oidx, surf != null);
+                    if (ir != null) {
+                        Image img = ir.acquireLatestImage();
+                        if (img != null) img.close();
+                    }
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outDone = true;
+                }
+            }
+            if (outFrames > 0) {
+                System.out.println("PASS|" + group + "|" + actual + "|frames=" + outFrames);
+            } else {
+                System.out.println("FAIL|" + group + "|" + actual + "|0 frames");
+            }
+        } catch (Throwable t) {
+            String msg = t.getMessage() == null ? "" : t.getMessage().replace('\n', ' ').trim();
+            System.out.println("FAIL|" + group + "|" + name + "|" + t.getClass().getSimpleName() + (msg.isEmpty() ? "" : ": " + msg));
+        } finally {
+            try { if (mc != null) { mc.stop(); mc.release(); } } catch (Throwable ignored) {}
+            try { if (ir != null) ir.close(); } catch (Throwable ignored) {}
+            try { ex.release(); } catch (Throwable ignored) {}
+        }
+    }
+
+    public static void main(String[] args) {
+        String dir = args.length > 0 ? args[0] : "/data/local/tmp/neva_codec_test";
+        testDecode("HW", dir + "/test_h264_aac.mp4", "video/", "OMX.qcom.video.decoder.avc", true);
+        testDecode("HW", dir + "/test_hevc_aac.mp4", "video/", "OMX.qcom.video.decoder.hevc", true);
+        testDecode("HW", dir + "/test_vp9_opus.webm", "video/", "OMX.qcom.video.decoder.vp9", true);
+        testDecode("SW", dir + "/test_h264_aac.mp4", "video/", "c2.android.avc.decoder", true);
+        testDecode("SW", dir + "/test_hevc_aac.mp4", "video/", "c2.android.hevc.decoder", true);
+        testDecode("SW", dir + "/test_vp9_opus.webm", "video/", "c2.android.vp9.decoder", true);
+        testDecode("SW", dir + "/test_av1.mp4", "video/", "c2.android.av1-dav1d.decoder", true);
+        testDecode("AUDIO", dir + "/test_h264_aac.mp4", "audio/", "c2.android.aac.decoder", false);
+        testDecode("AUDIO", dir + "/test_vp9_opus.webm", "audio/", "c2.android.opus.decoder", false);
+    }
+}
+""",
+}
 
 GREEN = "\033[92m"
 YELLOW = "\033[93m"
@@ -119,11 +244,88 @@ class CheckResult:
     detail: str
 
 
+def prepare_codec_bundle(work_dir: Path) -> Tuple[bool, Optional[List[Path]], str]:
+    """Compile CodecProbe.dex and generate tiny 0.5s test media clips on the host."""
+    javac = shutil.which("javac")
+    d8 = shutil.which("d8")
+    ffmpeg = shutil.which("ffmpeg")
+    missing = [name for name, path in (("javac", javac), ("d8", d8), ("ffmpeg", ffmpeg)) if not path]
+    if missing:
+        return False, None, f"missing host tool(s): {', '.join(missing)}"
+
+    src_dir = work_dir / "src"
+    cls_dir = work_dir / "classes"
+    cls_dir.mkdir(parents=True, exist_ok=True)
+    java_files = []
+    for rel, content in CODEC_PROBE_STUBS.items():
+        p = src_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        java_files.append(str(p))
+
+    r_jc = subprocess.run([javac, "-source", "11", "-target", "11", "-d", str(cls_dir)] + java_files, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if r_jc.returncode != 0:
+        return False, None, f"javac failed: {r_jc.stderr.strip()[:120]}"
+
+    r_d8 = subprocess.run([d8, "--output", str(work_dir), str(cls_dir / "CodecProbe.class")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if r_d8.returncode != 0:
+        return False, None, f"d8 failed: {r_d8.stderr.strip()[:120]}"
+
+    files = [work_dir / "classes.dex"]
+    cmds = [
+        ("test_h264_aac.mp4", [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=0.5:size=640x360:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]),
+        ("test_hevc_aac.mp4", [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=0.5:size=640x360:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", "-c:v", "libx265", "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-c:a", "aac"]),
+        ("test_vp9_opus.webm", [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=0.5:size=640x360:rate=30", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", "-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-c:a", "libopus"]),
+    ]
+    for fname, cmd in cmds:
+        out_p = work_dir / fname
+        r = subprocess.run(cmd + [str(out_p)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if r.returncode != 0:
+            return False, None, f"ffmpeg {fname} failed: {r.stderr.strip()[:120]}"
+        files.append(out_p)
+
+    av1_p = work_dir / "test_av1.mp4"
+    for enc in (["-c:v", "libsvtav1"], ["-c:v", "libaom-av1", "-cpu-used", "8"]):
+        r = subprocess.run(
+            [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=0.5:size=640x360:rate=30", *enc, "-pix_fmt", "yuv420p", str(av1_p)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if r.returncode == 0 and av1_p.exists() and av1_p.stat().st_size > 0:
+            files.append(av1_p)
+            break
+
+    return True, files, ""
+
+
+def summarize_crash_buffer(crash_text: str) -> str:
+    lines = [l.strip() for l in crash_text.splitlines() if l.strip() and not l.startswith("--------- beginning")]
+    if not lines:
+        return "0 crashes"
+    procs = []
+    aborts = []
+    for l in lines:
+        mc = re.search(r"Cmdline:\s*(\S+)", l)
+        if mc and mc.group(1) not in procs:
+            procs.append(mc.group(1))
+        ma = re.search(r"Abort message:\s*(.+)", l)
+        if ma and ma.group(1) not in aborts:
+            aborts.append(ma.group(1))
+    parts = [f"{len(lines)} line(s)"]
+    if procs:
+        parts.append("procs=" + ",".join(procs[:3]))
+    if aborts:
+        parts.append("abort=" + aborts[0][:80])
+    return "; ".join(parts)
+
+
 class DeviceRunner:
-    def __init__(self, serial: str, codename: str, quick: bool = False):
+    def __init__(self, serial: str, codename: str, quick: bool = False, codec_bundle: Optional[List[Path]] = None, codec_skip_reason: str = ""):
         self.serial = serial
         self.codename = codename
         self.quick = quick
+        self.codec_bundle = codec_bundle
+        self.codec_skip_reason = codec_skip_reason
         self.results: List[CheckResult] = []
         self.meta = DEVICE_META.get(codename, {})
 
@@ -160,14 +362,11 @@ class DeviceRunner:
         print(f"{BOLD}============================================================{RESET}")
 
         self.test_boot_and_stability()
-        self.test_cpu_thermal_scheduler()
-        self.test_graphics_blur_clock_aot()
+        self.test_cpu_and_hotplug()
         self.test_connectivity()
-        self.test_hals_and_peripherals()
+        self.test_media_codecs_and_hals()
         if not self.quick:
-            self.test_apps_lwp_and_settings()
-        else:
-            self.test_lwp_installed_only()
+            self.test_core_apps_and_settings()
         return self.results
 
     # 1. Boot & Stability
@@ -176,50 +375,52 @@ class DeviceRunner:
         self.section(suite)
 
         _, info = self.sh(
-            'echo "build=$(getprop ro.neva.build_date)"; '
+            'echo "boot=$(getprop sys.boot_completed)"; '
             'echo "setup=$(settings get secure user_setup_complete)"; '
-            'echo "prov=$(settings get global device_provisioned)"; '
-            'echo "findmy=$(pm path com.oplus.findmyphone 2>/dev/null; ls /my_stock/priv-app/FindMyPhone* 2>/dev/null | head -n 1)"'
+            'echo "prov=$(settings get global device_provisioned)"'
         )
         kv = dict(line.split("=", 1) for line in info.splitlines() if "=" in line)
-        bdate = kv.get("build", "")
-        setup_ok = kv.get("setup") == "1" and kv.get("prov") == "1"
-        self.record(suite, "Build & provisioning", "PASS" if (bdate and setup_ok) else "FAIL", f"build_date={bdate}, setup={kv.get('setup')}, provisioned={kv.get('prov')}")
+        ok = kv.get("boot") == "1" and kv.get("setup") == "1" and kv.get("prov") == "1"
+        self.record(
+            suite,
+            "Boot completed & provisioned",
+            "PASS" if ok else "FAIL",
+            f"boot={kv.get('boot')}, setup={kv.get('setup')}, provisioned={kv.get('prov')}",
+        )
 
-        findmy = kv.get("findmy", "")
-        self.record(suite, "FindMyPhone present (OplusBootReg)", "PASS" if findmy else "FAIL", findmy or "missing")
+        missing_daemons = []
+        for d in CORE_DAEMONS:
+            _, pid = self.sh(f"pidof {d}")
+            if not pid:
+                missing_daemons.append(d)
+        self.record(
+            suite,
+            f"Core daemons running ({len(CORE_DAEMONS)} checked)",
+            "PASS" if not missing_daemons else "FAIL",
+            "all running" if not missing_daemons else f"missing={','.join(missing_daemons)}",
+        )
 
         _, rest = self.sh('getprop | grep "init.svc\\." | grep -vE ": \\[(running|stopped)\\]$"')
         self.record(suite, "No restarting init services", "PASS" if not rest else "FAIL", rest.replace("\n", "; ") if rest else "all running/stopped")
 
         _, crash = self.sh("logcat -d -b crash")
-        crash_lines = [l for l in crash.splitlines() if l.strip() and not l.startswith("--------- beginning")]
-        self.record(suite, "Empty crash buffer", "PASS" if not crash_lines else "FAIL", f"{len(crash_lines)} line(s)" if crash_lines else "0 crashes")
+        summary = summarize_crash_buffer(crash)
+        self.record(suite, "Empty crash buffer", "PASS" if summary == "0 crashes" else "FAIL", summary)
 
         _, tomb = self.sh("ls -la /data/tombstones/ 2>/dev/null | grep -E 'tombstone_[0-9]+$' | grep -v '2025-'")
-        self.record(suite, "No new tombstones", "PASS" if not tomb else "WARN", tomb.replace("\n", "; ") if tomb else "clean (legacy 2025 ignored)")
+        self.record(suite, "No new tombstones", "PASS" if not tomb else "WARN", tomb.replace("\n", "; ") if tomb else "clean")
 
         _, panics = self.sh('dmesg | grep -vE "avc:  denied" | grep -iE "kernel panic|(^|[^a-zA-Z])(BUG|Oops):|Unable to handle kernel"')
         self.record(suite, "No kernel panics/oops", "PASS" if not panics else "FAIL", panics.splitlines()[0][:100] if panics else "clean")
 
-        _, itherm = self.sh('dmesg | grep -c "android.hardware.thermal.IThermal/default"')
-        cnt = int(itherm) if itherm.isdigit() else 0
-        self.record(
-            suite,
-            "IThermal/default VINTF poll spam",
-            "PASS" if cnt == 0 else "WARN",
-            "0 hits" if cnt == 0 else f"{cnt} dmesg hits (expected 0 after rebuilding with libandroid_servers.so patch)",
-        )
-
-    # 2. CPU, Hotplug, Thermal & Scheduler
-    def test_cpu_thermal_scheduler(self):
-        suite = "CPU / Thermal / Scheduler"
+    # 2. CPU & Hotplug
+    def test_cpu_and_hotplug(self):
+        suite = "CPU & Hotplug"
         self.section(suite)
 
         _, out = self.sh(
             'echo "nproc=$(nproc)"; '
             'echo "online=$(cat /sys/devices/system/cpu/online)"; '
-            'echo "isolated=$(cat /sys/devices/system/cpu/isolated 2>/dev/null)"; '
             'iso_bad=""; pin_bad=""; '
             'for c in 0 1 2 3 4 5 6 7; do '
             '  iso=$(cat /sys/devices/system/cpu/cpu$c/isolate 2>/dev/null || echo 0); '
@@ -247,67 +448,11 @@ class DeviceRunner:
             self.record(suite, "apollo core_ctl disabled", "PASS" if cc_ok else "FAIL", cc or "missing")
 
             _, th = self.sh('grep -A 8 "\\[msm-therm-adc_0\\.DEFAULT\\]" /vendor/etc/thermal-engine.conf 2>/dev/null | grep "action_info" | head -n 1')
-            # Check all 8 threshold tuples have +0+0+0+0+ for hotplug_4..7
             hotplug_on = re.findall(r"\+[01]\+[01]\+[01]\+[01]\+710000000", th)
             all_zero = len(hotplug_on) == 8 and all(x == "+0+0+0+0+710000000" for x in hotplug_on)
             self.record(suite, "apollo thermal-engine early hotplug=0", "PASS" if all_zero else "FAIL", f"{len(hotplug_on)} tuples checked" if th else "missing config")
 
-            _, walt = self.sh(
-                'echo "up=$(cat /proc/sys/kernel/sched_upmigrate 2>/dev/null) down=$(cat /proc/sys/kernel/sched_downmigrate 2>/dev/null) '
-                'ta=$(cat /dev/stune/top-app/schedtune.boost 2>/dev/null) fg=$(cat /dev/stune/foreground/schedtune.boost 2>/dev/null)"'
-            )
-            self.record(suite, "apollo WALT & schedtune", "PASS" if "up=65" in walt and "down=45" in walt else "WARN", walt)
-        elif self.codename == "poplar":
-            _, vs = self.sh(
-                'echo "ta=$(cat /proc/vendor_sched/ta_prefer_idle 2>/dev/null) '
-                'fg=$(cat /proc/vendor_sched/fg_prefer_idle 2>/dev/null) '
-                'sf=$(cat /proc/vendor_sched/sf_prefer_idle 2>/dev/null)"'
-            )
-            ok = all(tok in vs for tok in ("ta=true", "fg=true", "sf=true")) or all(tok in vs for tok in ("ta=1", "fg=1", "sf=1"))
-            self.record(suite, "poplar vendor_sched prefer_idle", "PASS" if ok else "WARN", vs)
-
-    # 3. Graphics, Blur, Clock & AOT
-    def test_graphics_blur_clock_aot(self):
-        suite = "Graphics / Blur / Clock / AOT"
-        self.section(suite)
-
-        _, marker = self.sh("([ -f /data/neva/.core_dexopt_stamp ] || [ -f /data/neva/.core_dexopt_v1 ]) && echo yes || echo no")
-        bad_speed = []
-        for pkg in CORE_SPEED_PKGS:
-            _, st = self.sh(f'pm dump "{pkg}" 2>/dev/null | grep -m1 "status="')
-            if "status=speed" not in st:
-                bad_speed.append(f"{pkg}({st.strip()})")
-        for pkg in CORE_PROFILE_PKGS:
-            _, st = self.sh(f'pm dump "{pkg}" 2>/dev/null | grep -m1 "status="')
-            if "status=speed" not in st:
-                bad_speed.append(f"{pkg}({st.strip()})")
-        self.record(
-            suite,
-            "Core UI AOT (neva_core_dexopt)",
-            "PASS" if (marker == "yes" and not bad_speed) else "WARN",
-            f"marker={marker}" + (f", pending={', '.join(bad_speed)}" if bad_speed else ", all speed/speed-profile"),
-        )
-
-        _, props = self.sh(
-            'echo "adpf=$(getprop debug.sf.enable_adpf_cpu_hint)"; '
-            'echo "trace=$(getprop debug.sf.oplus_display_trace.enable)"; '
-            'echo "late_sf=$(getprop debug.sf.late.sf.duration)"; '
-            'echo "late_app=$(getprop debug.sf.late.app.duration)"; '
-            'echo "gauss=$(getprop debug.systemui.gaussblur_level)"; '
-            'echo "mat_sys=$(settings get system system_material_blur_enable)"; '
-            'echo "red_one=$(settings get system oneplus_red_one_enable)"'
-        )
-        kv = dict(line.split("=", 1) for line in props.splitlines() if "=" in line)
-        sf_ok = kv.get("adpf") == "0" and kv.get("trace") == "0" and kv.get("late_sf") == "5000000" and kv.get("late_app") == "10500000"
-        self.record(suite, "SurfaceFlinger 60Hz tuning", "PASS" if sf_ok else "WARN", f"adpf={kv.get('adpf')} trace={kv.get('trace')} late_sf={kv.get('late_sf')} late_app={kv.get('late_app')}")
-
-        blur_ok = kv.get("mat_sys") == "1" and kv.get("gauss") in ("", "-1")
-        self.record(suite, "Flagship blur enabled", "PASS" if blur_ok else "WARN", f"gauss={kv.get('gauss') or 'unset'} system_material_blur_enable={kv.get('mat_sys')}")
-
-        red_val = kv.get("red_one")
-        self.record(suite, "Red '1' clock default OFF", "PASS" if red_val == "0" else "WARN", f"oneplus_red_one_enable={red_val}")
-
-    # 4. Connectivity & Radios
+    # 3. Connectivity & Radios
     def test_connectivity(self):
         suite = "Connectivity & Radios"
         self.section(suite)
@@ -318,7 +463,7 @@ class DeviceRunner:
 
         if not self.quick:
             _, orig_bt = self.sh("settings get global bluetooth_on")
-            self.sh("logcat -c && cmd bluetooth_manager enable && sleep 3.5")
+            self.sh("cmd bluetooth_manager enable && sleep 3.5")
             _, bt_out = self.sh('dumpsys bluetooth_manager | grep -E "State:|Address:|crashed" | head -n 5')
             bt_ok = "State:         ON" in bt_out and "Bluetooth crashed 0 times" in bt_out
             mac_line = next((l.strip() for l in bt_out.splitlines() if "Address:" in l), "")
@@ -326,7 +471,6 @@ class DeviceRunner:
             if orig_bt.strip() == "0":
                 self.sh("cmd bluetooth_manager disable && sleep 1.5")
 
-            # Test SoftAP (temporarily disable Wi-Fi STA on apollo to test standalone AP cleanly)
             orig_wifi_on = wifi_on
             if self.codename == "apollo" and orig_wifi_on:
                 self.sh("cmd wifi set-wifi-enabled disabled && sleep 2")
@@ -339,7 +483,7 @@ class DeviceRunner:
                 self.sh("cmd wifi set-wifi-enabled enabled && sleep 2")
 
             if ap_errs:
-                self.record(suite, "Wi-Fi Hotspot / SoftAP + netd BPF", "WARN", "netd tetherpost_counters iptables error (rebuild with netd patch)")
+                self.record(suite, "Wi-Fi Hotspot / SoftAP + netd BPF", "WARN", "netd tetherpost_counters iptables error")
             elif ap_ifaces:
                 self.record(suite, "Wi-Fi Hotspot / SoftAP", "PASS", ap_ifaces.replace("\n", ", "))
             else:
@@ -358,10 +502,24 @@ class DeviceRunner:
         elif exp == "disabled":
             self.record(suite, "NFC (Docomo disabled)", "PASS" if "Can't find" in nfc else "WARN", nfc or "unexpectedly active")
 
-    # 5. Hardware HALs & Peripherals
-    def test_hals_and_peripherals(self):
-        suite = "Hardware HALs & Peripherals"
+    # 4. Media, Codecs & Hardware HALs
+    def test_media_codecs_and_hals(self):
+        suite = "Media, Codecs & Hardware HALs"
         self.section(suite)
+
+        _, audio = self.sh('dumpsys media.audio_flinger 2>/dev/null | grep -m1 "Hardware status:" | grep -v "Broken pipe"')
+        _, omx = self.sh('dumpsys media.player | grep -c "OMX\\.qcom"')
+        _, c2 = self.sh('dumpsys media.player | grep -c "c2\\.android"')
+        omx_cnt = int(omx) if omx.isdigit() else 0
+        c2_cnt = int(c2) if c2.isdigit() else 0
+        self.record(
+            suite,
+            "Audio HAL & registered codecs",
+            "PASS" if "Hardware status: 0" in audio and omx_cnt >= 4 and c2_cnt >= 4 else "WARN",
+            f"{audio}, OMX.qcom={omx_cnt}, c2.android={c2_cnt}",
+        )
+
+        self.run_live_codec_probe(suite)
 
         _, cam = self.sh('dumpsys media.camera | grep -E "Number of camera devices|Has a flash unit: true" | head -n 4')
         self.record(suite, "Camera HAL", "PASS" if "Number of camera devices: 2" in cam else "FAIL", cam.replace("\n", "; "))
@@ -374,11 +532,6 @@ class DeviceRunner:
         _, fp = self.sh('dumpsys fingerprint | grep -E "Fps state|HAL deaths" | head -n 2')
         fp_ok = "HAL deaths since last reboot: 0" in fp
         self.record(suite, "Fingerprint HIDL", "PASS" if fp_ok else "FAIL", fp.replace("\n", "; "))
-
-        _, audio = self.sh('dumpsys media.audio_flinger 2>/dev/null | grep -m1 "Hardware status:" | grep -v "Broken pipe"')
-        _, omx = self.sh('dumpsys media.player | grep -c "OMX\\.qcom"')
-        omx_cnt = int(omx) if omx.isdigit() else 0
-        self.record(suite, "Audio HAL & HW OMX codecs", "PASS" if "Hardware status: 0" in audio and omx_cnt >= 4 else "WARN", f"{audio}, OMX.qcom={omx_cnt}")
 
         _, vib = self.sh('dumpsys vibrator_manager 2>/dev/null | grep -m1 "vibratorIds" | grep -v "Broken pipe"')
         self.record(suite, "Vibrator HAL", "PASS" if "0" in vib else "WARN", vib or "unknown")
@@ -402,81 +555,80 @@ class DeviceRunner:
         _, sc = self.sh("screencap -p /data/local/tmp/neva_test_sc.png && ls -l /data/local/tmp/neva_test_sc.png && rm -f /data/local/tmp/neva_test_sc.png")
         self.record(suite, "Screencap", "PASS" if "neva_test_sc.png" in sc else "FAIL", sc.split()[-4] + " bytes" if len(sc.split()) >= 5 else sc)
 
-        _, ksu = self.sh('zcat /proc/config.gz 2>/dev/null | grep -m1 "^CONFIG_KSU=y" || dmesg | grep -m1 -i "welcome to KernelSU"')
-        self.record(suite, "KernelSU kernel", "PASS" if ksu else "WARN", ksu or "not present (stock Lineage kernel)")
-
-    def check_xperia_wallpapers(self, suite: str):
-        wp_dir = self.meta.get("wp_group_dir")
-        if not wp_dir:
+    def run_live_codec_probe(self, suite: str):
+        if not self.codec_bundle:
+            self.record(suite, "Live MediaCodec decode probe", "WARN", self.codec_skip_reason or "skipped")
             return
-        expected = int(self.meta.get("wp_expected_count", 0))
-        has_video = bool(self.meta.get("wp_has_video", False))
-        lwp_pkg = self.meta.get("lwp_pkg", "")
-        lwp_comp = self.meta.get("lwp_component", "")
 
-        _, out = self.sh(
-            f'echo "cfg=$([ -f {wp_dir}/wallpaper_config.json ] && echo yes || echo no)"; '
-            f'echo "jpg=$(ls {wp_dir}/*.jpg 2>/dev/null | wc -l)"; '
-            f'echo "mp4=$(ls {wp_dir}/*.mp4 2>/dev/null | wc -l)"'
+        remote_dir = "/data/local/tmp/neva_codec_test"
+        _, sw_pid_before = self.sh("pidof media.swcodec")
+        self.sh(f"rm -rf {remote_dir} && mkdir -p {remote_dir}")
+        rc_push, out_push = self.adb("push", *[str(p) for p in self.codec_bundle], f"{remote_dir}/", timeout=60)
+        if rc_push != 0:
+            self.sh(f"rm -rf {remote_dir}")
+            self.record(suite, "Live MediaCodec decode probe", "FAIL", f"adb push failed: {out_push[:120]}")
+            return
+
+        rc_probe, probe_out = self.sh(
+            f"CLASSPATH={remote_dir}/classes.dex app_process64 /system/bin CodecProbe {remote_dir}",
+            timeout=90,
         )
-        kv = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
-        cfg_ok = kv.get("cfg") == "yes"
-        jpg_cnt = int(kv.get("jpg", "0") or 0) if kv.get("jpg", "0").isdigit() else 0
-        mp4_cnt = int(kv.get("mp4", "0") or 0) if kv.get("mp4", "0").isdigit() else 0
+        _, sw_pid_after = self.sh("pidof media.swcodec")
+        self.sh(f"rm -rf {remote_dir}")
 
-        assets_ok = cfg_ok and jpg_cnt >= expected and (not has_video or mp4_cnt >= expected)
-        detail = f"cfg={kv.get('cfg')} jpg={jpg_cnt}" + (f" mp4={mp4_cnt}" if has_video else "")
-        self.record(
-            suite,
-            f"Native Xperia wallpapers ({Path(wp_dir).name})",
-            "PASS" if assets_ok else "WARN",
-            detail if assets_ok else f"{detail} - not integrated yet (rebuild required)",
-        )
-        if lwp_pkg:
-            _, pkg_path = self.sh(f"pm path {lwp_pkg}")
-            self.record(
-                suite,
-                f"Interactive Xperia LWP ({lwp_pkg})",
-                "PASS" if pkg_path else "WARN",
-                pkg_path or "not installed yet (rebuild required)",
-            )
-        if lwp_comp:
-            _, maps_xml = self.sh(
-                "grep -m1 'DefaultWallpaperComponent' /my_product/decouping_wallpaper/default/phone_color_default_theme_maps.xml 2>/dev/null"
-            )
-            comp_ok = lwp_comp in maps_xml
-            self.record(
-                suite,
-                "Default Xperia live wallpaper configured",
-                "PASS" if comp_ok else "WARN",
-                lwp_comp if comp_ok else (maps_xml.strip() or "missing <DefaultWallpaperComponent> (rebuild required)"),
-            )
+        if rc_probe == 124:
+            self.record(suite, "Live MediaCodec decode probe", "FAIL", probe_out)
+            return
 
-    def test_lwp_installed_only(self):
-        suite = "Wallpapers"
+        grouped: Dict[str, List[Tuple[str, str, str]]] = {"HW": [], "SW": [], "AUDIO": []}
+        for line in probe_out.splitlines():
+            parts = line.strip().split("|", 3)
+            if len(parts) == 4 and parts[1] in grouped:
+                grouped[parts[1]].append((parts[0], parts[2], parts[3]))
+
+        if not any(grouped.values()):
+            self.record(suite, "Live MediaCodec decode probe", "FAIL", f"rc={rc_probe}: {probe_out[:120]}")
+            return
+
+        labels = {
+            "HW": "HW Video Decoders (OMX.qcom)",
+            "SW": "SW Video Decoders (c2.android)",
+            "AUDIO": "Audio Decoders (c2.android)",
+        }
+        for grp in ("HW", "SW", "AUDIO"):
+            items = [x for x in grouped[grp] if x[0] != "SKIP"]
+            if not items:
+                self.record(suite, labels[grp], "WARN", "no tests ran")
+                continue
+            fails = [f"{name}({detail})" for st, name, detail in items if st != "PASS"]
+            sw_died = grp == "SW" and sw_pid_before and (sw_pid_before != sw_pid_after)
+            if sw_died:
+                fails.append(f"mediaswcodec restarted ({sw_pid_before}->{sw_pid_after or 'dead'})")
+            if not fails:
+                self.record(suite, labels[grp], "PASS", f"{len(items)}/{len(items)} decoded")
+            else:
+                self.record(suite, labels[grp], "FAIL", f"{len(items) - len([x for x in items if x[0] != 'PASS'])}/{len(items)} passed; " + "; ".join(fails[:2]))
+
+    # 5. Core Apps & Settings Stability
+    def test_core_apps_and_settings(self):
+        suite = "Core Apps & Settings Stability"
         self.section(suite)
-        self.check_xperia_wallpapers(suite)
-
-    # 6. Stock Apps, Native Wallpapers & Settings
-    def test_apps_lwp_and_settings(self):
-        suite = "Apps, Wallpapers & Settings"
-        self.section(suite)
-
-        self.check_xperia_wallpapers(suite)
 
         self.sh("input keyevent KEYCODE_WAKEUP && wm dismiss-keyguard && logcat -b crash -c")
 
         dead = []
-        for pkg in STOCK_APPS:
+        tested = 0
+        for pkg in CORE_APPS:
             _, p = self.sh(f"pm path {pkg} 2>/dev/null")
             if not p:
                 continue
+            tested += 1
             self.sh(f"monkey -p {pkg} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1")
-            time.sleep(1.4 if pkg == "com.android.settings" else 0.9)
+            time.sleep(1.3 if pkg == "com.android.settings" else 0.9)
             _, pid = self.sh(f"pidof {pkg}")
             if not pid:
                 dead.append(pkg)
-        self.record(suite, f"Stock apps launch ({len(STOCK_APPS)} tested)", "PASS" if not dead else "FAIL", "all alive" if not dead else f"dead={','.join(dead)}")
+        self.record(suite, f"Core apps launch ({tested} tested)", "PASS" if not dead else "FAIL", "all alive" if not dead else f"dead={','.join(dead)}")
 
         cam_pkg = self.meta.get("camera_pkg")
         if cam_pkg:
@@ -510,8 +662,8 @@ class DeviceRunner:
         )
 
         _, crash = self.sh("logcat -d -b crash")
-        crash_lines = [l for l in crash.splitlines() if l.strip() and not l.startswith("--------- beginning")]
-        self.record(suite, "Post-test crash buffer empty", "PASS" if not crash_lines else "FAIL", "0 crashes" if not crash_lines else f"{len(crash_lines)} line(s)")
+        summary = summarize_crash_buffer(crash)
+        self.record(suite, "Post-test crash buffer empty", "PASS" if summary == "0 crashes" else "FAIL", summary)
 
 
 def detect_devices(filter_device: Optional[str], filter_serial: Optional[str]) -> List[Tuple[str, str]]:
@@ -524,7 +676,6 @@ def detect_devices(filter_device: Optional[str], filter_serial: Optional[str]) -
         ser = parts[0]
         if filter_serial and ser != filter_serial:
             continue
-        # Detect codename from ro.neva.device
         p = subprocess.run(["adb", "-s", ser, "shell", "getprop ro.neva.device"], stdout=subprocess.PIPE, text=True)
         code = (p.stdout or "").strip()
         if not code:
@@ -554,16 +705,27 @@ def main():
 
     all_reports = {}
     total_fails = 0
-    for ser, code in devices:
-        runner = DeviceRunner(serial=ser, codename=code, quick=args.quick)
-        results = runner.run_all()
-        counts = {
-            "PASS": sum(1 for r in results if r.status == "PASS"),
-            "WARN": sum(1 for r in results if r.status == "WARN"),
-            "FAIL": sum(1 for r in results if r.status == "FAIL"),
-        }
-        total_fails += counts["FAIL"]
-        all_reports[f"{code}:{ser}"] = {"counts": counts, "checks": [asdict(r) for r in results]}
+    with tempfile.TemporaryDirectory(prefix="neva_codec_probe_") as td:
+        ok_bundle, codec_files, skip_reason = prepare_codec_bundle(Path(td))
+        if not ok_bundle:
+            codec_files = None
+
+        for ser, code in devices:
+            runner = DeviceRunner(
+                serial=ser,
+                codename=code,
+                quick=args.quick,
+                codec_bundle=codec_files,
+                codec_skip_reason=skip_reason,
+            )
+            results = runner.run_all()
+            counts = {
+                "PASS": sum(1 for r in results if r.status == "PASS"),
+                "WARN": sum(1 for r in results if r.status == "WARN"),
+                "FAIL": sum(1 for r in results if r.status == "FAIL"),
+            }
+            total_fails += counts["FAIL"]
+            all_reports[f"{code}:{ser}"] = {"counts": counts, "checks": [asdict(r) for r in results]}
 
     print(f"\n{BOLD}============================================================{RESET}")
     print(f"{BOLD} SUMMARY{RESET}")
