@@ -69,6 +69,9 @@ done
 echo 1 > /proc/vendor_sched/ta_prefer_idle 2>/dev/null || true
 echo 1 > /proc/vendor_sched/fg_prefer_idle 2>/dev/null || true
 echo 1 > /proc/vendor_sched/sf_prefer_idle 2>/dev/null || true
+
+# Late clean-flash fixup for Quick Share QS tile and GMS no_frozen
+/system/bin/sh /system/bin/neva_coloros_late.sh
 """,
         encoding="utf-8",
     )

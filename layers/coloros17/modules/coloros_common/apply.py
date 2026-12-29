@@ -776,6 +776,7 @@ for pkg in com.google.android.gms com.google.android.gsf com.android.vending; do
 done
 cur_nf="$(/system/bin/settings get secure no_frozen 2>/dev/null || echo "")"
 [ "$cur_nf" = "null" ] && cur_nf=""
+while [ "${cur_nf%,}" != "$cur_nf" ]; do cur_nf="${cur_nf%,}"; done
 for pkg in com.google.android.gms com.google.android.gsf com.android.vending; do
     case ",$cur_nf," in
         *",$pkg,"*) ;;
@@ -805,6 +806,82 @@ echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
     )
     boot_sh.chmod(0o755)
     logger.info("  [+] Installed /system/bin/neva_coloros_boot.sh")
+
+    late_sh = bin_dir / "neva_coloros_late.sh"
+    late_sh.write_text(
+        """#!/system/bin/sh
+# Re-apply Quick Share QS tile and GMS no_frozen after ColorOS SystemUI / Hans
+# finish populating defaults on a clean-flash first boot.
+# On warm reboots where both are already present, exits immediately.
+QS_TILE="custom(com.google.android.gms/.nearby.sharing.SharingTileService)"
+
+has_all() {
+    tiles="$(/system/bin/settings get secure oplus_sysui_qs_tiles 2>/dev/null || echo "")"
+    nf="$(/system/bin/settings get secure no_frozen 2>/dev/null || echo "")"
+    case "$tiles" in
+        *SharingTileService*) ;;
+        *) return 1 ;;
+    esac
+    case ",$nf," in
+        *,com.coloros.*,*|*,com.coloros.*) ;;
+        *) return 1 ;;
+    esac
+    for pkg in com.google.android.gms com.google.android.gsf com.android.vending; do
+        case ",$nf," in
+            *",$pkg,"*) ;;
+            *) return 1 ;;
+        esac
+    done
+    return 0
+}
+
+if has_all; then
+    exit 0
+fi
+
+# Wait up to 60s for SystemUI QS tiles and Hans default no_frozen list to settle
+i=0
+while [ "$i" -lt 30 ]; do
+    tiles="$(/system/bin/settings get secure oplus_sysui_qs_tiles 2>/dev/null || echo "")"
+    nf="$(/system/bin/settings get secure no_frozen 2>/dev/null || echo "")"
+    tiles_ready=0
+    nf_ready=0
+    [ -n "$tiles" ] && [ "$tiles" != "null" ] && tiles_ready=1
+    case "$nf" in
+        *com.coloros.*) nf_ready=1 ;;
+    esac
+    if [ "$tiles_ready" = "1" ] && [ "$nf_ready" = "1" ]; then
+        break
+    fi
+    sleep 2
+    i=$((i + 1))
+done
+sleep 3
+
+# Idempotently append Quick Share QS tile
+cur_tiles="$(/system/bin/settings get secure oplus_sysui_qs_tiles 2>/dev/null || echo "")"
+while [ "${cur_tiles%,}" != "$cur_tiles" ]; do cur_tiles="${cur_tiles%,}"; done
+case "$cur_tiles" in
+    ""|"null"|*SharingTileService*) ;;
+    *) /system/bin/settings put secure oplus_sysui_qs_tiles "${cur_tiles},${QS_TILE}" 2>/dev/null || true ;;
+esac
+
+# Idempotently append GMS/GSF/Play Store to no_frozen (trimming trailing commas)
+cur_nf="$(/system/bin/settings get secure no_frozen 2>/dev/null || echo "")"
+[ "$cur_nf" = "null" ] && cur_nf=""
+while [ "${cur_nf%,}" != "$cur_nf" ]; do cur_nf="${cur_nf%,}"; done
+for pkg in com.google.android.gms com.google.android.gsf com.android.vending; do
+    case ",$cur_nf," in
+        *",$pkg,"*) ;;
+        *) cur_nf="${cur_nf:+$cur_nf,}$pkg" ;;
+    esac
+done
+[ -n "$cur_nf" ] && /system/bin/settings put secure no_frozen "$cur_nf" 2>/dev/null || true
+""",
+        encoding="utf-8",
+    )
+    late_sh.chmod(0o755)
+    logger.info("  [+] Installed /system/bin/neva_coloros_late.sh")
 
     dexopt_sh = bin_dir / "neva_core_dexopt.sh"
     dexopt_sh.write_text(

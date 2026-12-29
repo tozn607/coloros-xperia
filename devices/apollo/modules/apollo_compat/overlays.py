@@ -73,6 +73,9 @@ if [ -x /vendor/bin/hw/android.hardware.nfc-service.nxp ]; then
         [ -n "$nfc_pid" ] && kill -9 $nfc_pid 2>/dev/null || true
     fi
 fi
+
+# Late clean-flash fixup for Quick Share QS tile and GMS no_frozen
+/system/bin/sh /system/bin/neva_coloros_late.sh
 """,
         encoding="utf-8",
     )
