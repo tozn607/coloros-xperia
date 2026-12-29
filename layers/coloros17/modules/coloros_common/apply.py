@@ -198,6 +198,13 @@ def _patch_oplus_netd_and_servicemanager(sys_inner: Path, logger):
             bytes.fromhex("e00313aae10315aae20314aa0b020094e0fcff90"),
             bytes.fromhex("e00313aae10315aae20314aa1f2003d5e0fcff90"),
         ),
+        (
+            sys_inner / "lib64" / "libandroid_servers.so",
+            "libandroid_servers.so HardwarePropertiesManagerService getThermalHalLocked",
+            # cbnz x8, #0x510 -> b #0x510 (jump directly to PAC-safe epilogue; Xperia stock vendor has no AIDL/HIDL IThermal HAL)
+            bytes.fromhex("380300d0370300d008d347f9e9aa47f9080109aa882800b5080300f0"),
+            bytes.fromhex("380300d0370300d008d347f9e9aa47f9080109aa44010014080300f0"),
+        ),
     ]
     for path, label, old, new in targets:
         if not path.exists() or path.is_symlink():
