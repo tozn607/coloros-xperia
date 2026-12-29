@@ -30,6 +30,29 @@ from engine.compat_utils import (
 from engine.patch_utils import resolve_sar_root, resolve_target_sys_inner
 
 
+def _ensure_sensor_features(sys_inner: Path, target_vendor: Path, logger):
+    """Declare gyroscope and barometer features present in XZ1 hardware but omitted by LineageOS vendor."""
+    perm_dir = sys_inner / "etc" / "permissions"
+    perm_dir.mkdir(parents=True, exist_ok=True)
+    vendor_perm_dir = target_vendor / "etc" / "permissions"
+    for filename, feature in (
+        ("android.hardware.sensor.gyroscope.xml", "android.hardware.sensor.gyroscope"),
+        ("android.hardware.sensor.barometer.xml", "android.hardware.sensor.barometer"),
+    ):
+        dst = perm_dir / filename
+        if (vendor_perm_dir / filename).exists() or dst.exists():
+            continue
+        dst.write_text(
+            f'<?xml version="1.0" encoding="utf-8"?>\n'
+            f'<permissions>\n'
+            f'    <feature name="{feature}" />\n'
+            f'</permissions>\n',
+            encoding="utf-8",
+        )
+        dst.chmod(0o644)
+        logger.info(f"  [+] Added missing sensor feature declaration: {filename}")
+
+
 def _fix_nfc_compat(sys_inner: Path, target_sys_inner: Path, logger):
     """Remove OPLUS NxpGenExtn (causes Sony CXD224x hardware panic) and port poplar's libnfc-nci.conf."""
     removed = 0
@@ -120,6 +143,7 @@ def apply(context):
     )
 
     _fix_nfc_compat(sys_inner, target_sys_inner, logger)
+    _ensure_sensor_features(sys_inner, target_vendor, logger)
     _install_poplar_display_overlay(sys_inner, base_dir, logger)
     _install_poplar_systemui_overlay(sys_inner, base_dir, logger)
 
