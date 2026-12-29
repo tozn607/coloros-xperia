@@ -760,21 +760,51 @@ fi
 echo 100 > /proc/sys/vm/swappiness 2>/dev/null || true
 echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
 echo 100 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
-
-# One-time background AOT compilation of core UI apps
-if [ ! -f /data/local/tmp/.neva_core_dexopt_done ]; then
-    (
-        for pkg in com.android.systemui com.android.launcher com.android.settings com.android.inputmethod.latin com.android.vending com.google.android.gms; do
-            cmd package compile -m speed-profile -f "$pkg" >/dev/null 2>&1 || true
-        done
-        touch /data/local/tmp/.neva_core_dexopt_done 2>/dev/null || true
-    ) &
-fi
 """,
         encoding="utf-8",
     )
     boot_sh.chmod(0o755)
     logger.info("  [+] Installed /system/bin/neva_coloros_boot.sh")
+
+    dexopt_sh = bin_dir / "neva_core_dexopt.sh"
+    dexopt_sh.write_text(
+        """#!/system/bin/sh
+# One-time synchronous AOT compilation of core UI & GMS apps (dedicated oneshot service so init does not SIGKILL it)
+MARKER="/data/neva/.core_dexopt_v1"
+[ -f "$MARKER" ] && exit 0
+mkdir -p /data/neva 2>/dev/null || true
+renice -n 10 $$ 2>/dev/null || true
+for pkg in com.android.systemui com.android.launcher com.android.settings com.android.inputmethod.latin com.oplus.gesture com.oplus.exsystemservice; do
+    cmd package compile -m speed -f "$pkg" >/dev/null 2>&1 || true
+done
+for pkg in com.android.vending com.google.android.gms; do
+    cmd package compile -m speed-profile -f "$pkg" >/dev/null 2>&1 || true
+done
+touch "$MARKER" 2>/dev/null || true
+""",
+        encoding="utf-8",
+    )
+    dexopt_sh.chmod(0o755)
+
+    init_dir = sys_inner / "etc" / "init"
+    init_dir.mkdir(parents=True, exist_ok=True)
+    dexopt_rc = init_dir / "neva_core_dexopt.rc"
+    dexopt_rc.write_text(
+        """on property:sys.boot_completed=1
+    start neva_core_dexopt
+
+service neva_core_dexopt /system/bin/sh /system/bin/neva_core_dexopt.sh
+    user root
+    group root
+    seclabel u:r:shell:s0
+    ioprio idle 0
+    disabled
+    oneshot
+""",
+        encoding="utf-8",
+    )
+    dexopt_rc.chmod(0o644)
+    logger.info("  [+] Installed /system/bin/neva_core_dexopt.sh + /system/etc/init/neva_core_dexopt.rc")
 
 
 def apply(context):
