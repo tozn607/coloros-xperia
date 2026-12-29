@@ -20,7 +20,7 @@ from devices.poplar.modules.poplar_compat.overlays import (
 from engine.compat_utils import (
     audit_core_elfs,
     cleanup_apex_dup_libs_and_services,
-    install_device_live_wallpaper,
+    integrate_xperia_wallpapers,
     port_lineage_webview_and_ime,
     port_sony_camera,
     preserve_32bit_runtime,
@@ -109,12 +109,13 @@ def apply(context):
     _install_poplar_boot_compat(sys_inner, logger)
     port_sony_camera(sys_inner, target_sys_inner, logger, port_32bit_egl=False, fallback_aperture=False)
     port_lineage_webview_and_ime(sys_inner, target_sys_inner, logger)
-    install_device_live_wallpaper(
+    integrate_xperia_wallpapers(
+        sar_root,
         sys_inner,
         base_dir,
         Path(context.get("device_dir") or (base_dir / "devices" / "poplar")),
         "Xperia+Loops+LWP+by+n0WhiteWallpapers.apk",
-        "XperiaLoopsLWP",
+        "loops",
         logger,
     )
 
