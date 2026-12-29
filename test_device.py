@@ -1358,6 +1358,31 @@ class DeviceRunner:
             "all stopped" if not running_bad else f"running={','.join(running_bad)}",
         )
 
+        # Bluetooth audio policy & HAL
+        _, bt_ap = self.sh(
+            'dumpsys media.audio_policy 2>/dev/null | grep -E "Config source:|Handle: [0-9]+;" | head -n 15; '
+            'echo "===OFFLOAD==="; '
+            'dumpsys bluetooth_manager 2>/dev/null | grep -m1 "mA2dpOffloadEnabled" || true'
+        )
+        cfg_src = ""
+        hw_mods = []
+        offload_enabled = None
+        for line in bt_ap.splitlines():
+            s = line.strip()
+            if s.startswith("Config source:"):
+                cfg_src = s.split(":", 1)[1].strip()
+            elif s.startswith(("1.", "2.", "3.", "4.", "5.", "6.")) and "Handle:" in s:
+                m = re.search(r'"([^"]+)"', s)
+                if m:
+                    hw_mods.append(m.group(1))
+            elif "mA2dpOffloadEnabled:" in s:
+                offload_enabled = s.split(":", 1)[1].strip().lower() == "true"
+        src_ok = cfg_src.startswith("/vendor/etc/")
+        bt_mod_ok = True if offload_enabled else ("bluetooth" in hw_mods)
+        bt_ap_ok = src_ok and bt_mod_ok
+        bt_detail = f"src={cfg_src or 'unknown'}, mods={','.join(hw_mods) or 'none'}, offload={offload_enabled}"
+        self.record(suite, "Bluetooth audio policy & HAL", "PASS" if bt_ap_ok else "FAIL", bt_detail)
+
         # Zero fixed HAL spam in main/system logcat (E/W only; ignore benign I logs)
         _, spam = self.sh(
             f'logcat -b main -b system -d | grep -v "adbd" | grep -E " [EW] .*({FIXED_HAL_SPAM_REGEX})" | head -n 5',
