@@ -8,9 +8,9 @@ on:
         required: false
         default: "lineage-22.2"
       ksu_ref:
-        description: "KernelSU-Next git ref (branch/tag)"
+        description: "KernelSU-Next git ref (use 'legacy' for non-GKI Linux 4.9)"
         required: false
-        default: "next"
+        default: "legacy"
       base_boot_url:
         description: "Optional direct URL to stock apollo boot.img for auto-repacking with magiskboot"
         required: false
@@ -56,10 +56,10 @@ jobs:
         run: |
           curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/${{ inputs.ksu_ref }}/kernel/setup.sh" \
             | bash -s "${{ inputs.ksu_ref }}"
+          test -e drivers/kernelsu/Kconfig
 
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           def patch_once(path_str: str, marker: str, patterns):
               p = Path(path_str)
@@ -72,83 +72,189 @@ jobs:
                       p.write_text(txt.replace(old, new, 1))
                       print(f"[+] Patched {path_str}")
                       return
-              print(f"[!] WARN: could not match hook site in {path_str}; review manually")
+              raise SystemExit(f"ERROR: could not match hook site in {path_str}")
 
-          # fs/exec.c
+          # fs/exec.c - hook do_execveat_common() (where fd & flags exist)
           patch_once(
               "fs/exec.c",
               "ksu_handle_execveat",
               [
                   (
-                      "return do_execveat_common(AT_FDCWD, filename, argv, envp, 0);",
-                      "#ifdef CONFIG_KSU\n\tksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);\n#endif\n\treturn do_execveat_common(AT_FDCWD, filename, argv, envp, 0);",
+                      "static int do_execveat_common(int fd, struct filename *filename,\n"
+                      "\t\t\t      struct user_arg_ptr argv,\n"
+                      "\t\t\t      struct user_arg_ptr envp,\n"
+                      "\t\t\t      int flags)\n{",
+                      "#ifdef CONFIG_KSU\n"
+                      "extern bool ksu_execveat_hook __read_mostly;\n"
+                      "extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n"
+                      "extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n"
+                      "#endif\n"
+                      "static int do_execveat_common(int fd, struct filename *filename,\n"
+                      "\t\t\t      struct user_arg_ptr argv,\n"
+                      "\t\t\t      struct user_arg_ptr envp,\n"
+                      "\t\t\t      int flags)\n{",
                   ),
               ],
           )
+          exec_p = Path("fs/exec.c")
+          exec_txt = exec_p.read_text()
+          if "ksu_handle_execveat(&fd," not in exec_txt:
+              old_err = "\tif (IS_ERR(filename))\n\t\treturn PTR_ERR(filename);"
+              if old_err not in exec_txt:
+                  raise SystemExit("ERROR: could not match IS_ERR(filename) inside do_execveat_common in fs/exec.c")
+              exec_p.write_text(
+                  exec_txt.replace(
+                      old_err,
+                      "#ifdef CONFIG_KSU\n"
+                      "\tif (unlikely(ksu_execveat_hook))\n"
+                      "\t\tksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);\n"
+                      "\telse\n"
+                      "\t\tksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);\n"
+                      "#endif\n"
+                      + old_err,
+                      1,
+                  )
+              )
+              print("[+] Inserted ksu_handle_execveat call in fs/exec.c")
 
-          # fs/open.c
+          # fs/open.c - faccessat
           patch_once(
               "fs/open.c",
               "ksu_handle_faccessat",
               [
                   (
                       "SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n{",
-                      "SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n#endif",
+                      "#ifdef CONFIG_KSU\n"
+                      "extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);\n"
+                      "#endif\n"
+                      "SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n{",
                   ),
               ],
           )
+          open_p = Path("fs/open.c")
+          open_txt = open_p.read_text()
+          if "ksu_handle_faccessat(&dfd," not in open_txt:
+              old_mode = "\tif (mode & ~S_IRWXO)"
+              if old_mode not in open_txt:
+                  raise SystemExit("ERROR: could not match mode check in fs/open.c")
+              open_p.write_text(
+                  open_txt.replace(
+                      old_mode,
+                      "#ifdef CONFIG_KSU\n"
+                      "\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n"
+                      "#endif\n"
+                      + old_mode,
+                      1,
+                  )
+              )
+              print("[+] Inserted ksu_handle_faccessat call in fs/open.c")
 
-          # fs/read_write.c
+          # fs/read_write.c - vfs_read
           patch_once(
               "fs/read_write.c",
               "ksu_handle_vfs_read",
               [
                   (
                       "ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)\n{",
-                      "ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)\n{\n#ifdef CONFIG_KSU\n\tif (unlikely(ksu_vfs_read_hook))\n\t\tksu_handle_vfs_read(&file, &buf, &count, &pos);\n#endif",
+                      "#ifdef CONFIG_KSU\n"
+                      "extern bool ksu_vfs_read_hook __read_mostly;\n"
+                      "extern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos);\n"
+                      "#endif\n"
+                      "ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)\n{",
                   ),
               ],
           )
+          rw_p = Path("fs/read_write.c")
+          rw_txt = rw_p.read_text()
+          if "ksu_handle_vfs_read(&file," not in rw_txt:
+              old_rw = "\tif (!(file->f_mode & FMODE_READ))"
+              if old_rw not in rw_txt:
+                  raise SystemExit("ERROR: could not match FMODE_READ check in fs/read_write.c")
+              rw_p.write_text(
+                  rw_txt.replace(
+                      old_rw,
+                      "#ifdef CONFIG_KSU\n"
+                      "\tif (unlikely(ksu_vfs_read_hook))\n"
+                      "\t\tksu_handle_vfs_read(&file, &buf, &count, &pos);\n"
+                      "#endif\n"
+                      + old_rw,
+                      1,
+                  )
+              )
+              print("[+] Inserted ksu_handle_vfs_read call in fs/read_write.c")
 
-          # fs/stat.c
+          # fs/stat.c - vfs_fstatat (Sony 4.9 two-line signature with single-line fallback)
           patch_once(
               "fs/stat.c",
               "ksu_handle_stat",
               [
                   (
-                      "int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat, int flag)\n{",
-                      "int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat, int flag)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flag);\n#endif",
+                      "int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat,\n\t\tint flag)\n{",
+                      "#ifdef CONFIG_KSU\n"
+                      "extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);\n"
+                      "#endif\n"
+                      "int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat,\n\t\tint flag)\n{",
                   ),
                   (
-                      "int vfs_statx(int dfd, const char __user *filename, int flags,\n\t      struct kstat *stat, u32 request_mask)\n{",
-                      "int vfs_statx(int dfd, const char __user *filename, int flags,\n\t      struct kstat *stat, u32 request_mask)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flags);\n#endif",
+                      "int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat, int flag)\n{",
+                      "#ifdef CONFIG_KSU\n"
+                      "extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);\n"
+                      "#endif\n"
+                      "int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat, int flag)\n{",
                   ),
               ],
           )
+          stat_p = Path("fs/stat.c")
+          stat_txt = stat_p.read_text()
+          if "ksu_handle_stat(&dfd," not in stat_txt:
+              old_flag = "\tif ((flag & ~("
+              if old_flag not in stat_txt:
+                  raise SystemExit("ERROR: could not match flag check in fs/stat.c")
+              stat_p.write_text(
+                  stat_txt.replace(
+                      old_flag,
+                      "#ifdef CONFIG_KSU\n"
+                      "\tksu_handle_stat(&dfd, &filename, &flag);\n"
+                      "#endif\n"
+                      + old_flag,
+                      1,
+                  )
+              )
+              print("[+] Inserted ksu_handle_stat call in fs/stat.c")
 
-          # drivers/input/input.c
+          # drivers/input/input.c - input_event
           patch_once(
               "drivers/input/input.c",
               "ksu_handle_input_handle_event",
               [
                   (
                       "void input_event(struct input_dev *dev,\n\t\t unsigned int type, unsigned int code, int value)\n{",
-                      "void input_event(struct input_dev *dev,\n\t\t unsigned int type, unsigned int code, int value)\n{\n#ifdef CONFIG_KSU\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(&type, &code, &value);\n#endif",
+                      "#ifdef CONFIG_KSU\n"
+                      "extern bool ksu_input_hook __read_mostly;\n"
+                      "extern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);\n"
+                      "#endif\n"
+                      "void input_event(struct input_dev *dev,\n\t\t unsigned int type, unsigned int code, int value)\n{",
                   ),
               ],
           )
-
-          # fs/devpts/inode.c
-          patch_once(
-              "fs/devpts/inode.c",
-              "ksu_handle_devpts",
-              [
-                  (
-                      "return dentry->d_inode->i_private;",
-                      "#ifdef CONFIG_KSU\n\tksu_handle_devpts(dentry->d_inode);\n#endif\n\treturn dentry->d_inode->i_private;",
-                  ),
-              ],
-          )
+          inp_p = Path("drivers/input/input.c")
+          inp_txt = inp_p.read_text()
+          if "ksu_handle_input_handle_event(&type," not in inp_txt:
+              old_inp = "\tif (is_event_supported(type, dev->evbit, EV_MAX))"
+              if old_inp not in inp_txt:
+                  raise SystemExit("ERROR: could not match is_event_supported check in drivers/input/input.c")
+              inp_p.write_text(
+                  inp_txt.replace(
+                      old_inp,
+                      "#ifdef CONFIG_KSU\n"
+                      "\tif (unlikely(ksu_input_hook))\n"
+                      "\t\tksu_handle_input_handle_event(&type, &code, &value);\n"
+                      "#endif\n"
+                      + old_inp,
+                      1,
+                  )
+              )
+              print("[+] Inserted ksu_handle_input_handle_event call in drivers/input/input.c")
           PY
 
       - name: Enable CONFIG_KSU in apollo defconfig and compile Image.gz-dtb
@@ -161,29 +267,41 @@ jobs:
           fi
           echo "Using defconfig: $DEFCONFIG"
           REL_DEFCONFIG="${DEFCONFIG#kernel/arch/arm64/configs/}"
-          {
-            echo ""
-            echo "CONFIG_KSU=y"
-            echo "CONFIG_KSU_MANUAL_HOOK=y"
-          } >> "$DEFCONFIG"
 
           export PATH="$PWD/clang/bin:$PATH"
-          make -C kernel O="$PWD/out" \
-            ARCH=arm64 \
-            SUBARCH=arm64 \
-            CC=clang \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            "$REL_DEFCONFIG"
-          make -C kernel O="$PWD/out" -j"$(nproc)" \
-            ARCH=arm64 \
-            SUBARCH=arm64 \
-            CC=clang \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            Image.gz-dtb
+          MAKE_ARGS=(
+            -C kernel O="$PWD/out"
+            ARCH=arm64
+            SUBARCH=arm64
+            CC=clang
+            LD=ld.lld
+            AR=llvm-ar
+            NM=llvm-nm
+            OBJCOPY=llvm-objcopy
+            OBJDUMP=llvm-objdump
+            STRIP=llvm-strip
+            CLANG_TRIPLE=aarch64-linux-gnu-
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          )
+
+          make "${MAKE_ARGS[@]}" "$REL_DEFCONFIG"
+          kernel/scripts/config --file "$PWD/out/.config" \
+            --enable KSU \
+            --enable KSU_MANUAL_HOOK \
+            --disable DEBUG_INFO
+          make "${MAKE_ARGS[@]}" olddefconfig
+
+          echo "=== Verifying KSU & debug config ==="
+          grep -E "^CONFIG_KSU|^CONFIG_DEBUG_INFO" out/.config || true
+          grep -q "^CONFIG_KSU=y$" out/.config
+          grep -q "^CONFIG_KSU_MANUAL_HOOK=y$" out/.config
+
+          make "${MAKE_ARGS[@]}" -j"$(nproc)" Image.gz-dtb
+
+          echo "=== Verifying KernelSU linked into vmlinux ==="
+          test -f out/drivers/kernelsu/built-in.o
+          strings out/vmlinux | grep -m1 "welcome to KernelSU"
 
           mkdir -p artifacts
           cp out/arch/arm64/boot/Image.gz-dtb artifacts/Image.gz-dtb
