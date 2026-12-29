@@ -513,6 +513,10 @@ def _strip_common_oplus_features(sar_root: Path, logger):
             sar_root / "my_product" / "etc" / "permissions" / "oplus.product.feature_for_third_app_multimedia_unique.xml",
             ["super_volume_3x"],
         ),
+        (
+            sar_root / "my_product" / "etc" / "extension" / "com.oplus.app-features.xml",
+            ["com.android.systemui.qs_deform_enable"],
+        ),
     ]
     for xml_path, needles in rules:
         if xml_path.exists() and strip_xml_features(xml_path, needles):
@@ -702,6 +706,17 @@ done
 setprop persist.nfc.oplus_debug_enabled false 2>/dev/null || true
 setprop persist.nfc.oplus_vendor_debug_enabled false 2>/dev/null || true
 setprop log.tag.libnfc_nci ERROR 2>/dev/null || true
+
+# Ensure ColorOS 17 QS blur & display trace overrides apply on dirty flashes
+setprop persist.sys.oplus.material_blur_switch false 2>/dev/null || true
+setprop persist.sys.oplus.systemui.dynamic_blur false 2>/dev/null || true
+setprop persist.sys.drag.blur false 2>/dev/null || true
+setprop debug.sf.oplus_display_trace.enable 0 2>/dev/null || true
+if [ ! -f /data/neva/.qs_blur_opt_v1 ]; then
+    mkdir -p /data/neva 2>/dev/null || true
+    /system/bin/settings put system system_material_blur_enable 0 2>/dev/null || true
+    touch /data/neva/.qs_blur_opt_v1 2>/dev/null || true
+fi
 
 # Ensure GMS / GSF / Play Store stay enabled and unrestricted for Google login
 pm enable com.google.android.gms 2>/dev/null || true
