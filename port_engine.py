@@ -125,7 +125,7 @@ def merge_configs(base_cfg: dict, dev_cfg: dict) -> dict:
 
 
 class PortEngine:
-    def __init__(self, device: str, clean: bool = False, force_step=None):
+    def __init__(self, device: str, clean: bool = False, force_step=None, boot_override: str = None):
         self.device = device
         self.device_dir = DEVICES_DIR / device
         if not (self.device_dir / "config.json").exists():
@@ -138,6 +138,7 @@ class PortEngine:
         self.checkpoint_file = self.work_dir / ".neva_checkpoint.json"
         self.clean = clean
         self.force_step = force_step
+        self.boot_override = boot_override
 
         if clean:
             Logger.warn(f"Clean flag specified. Resetting workspace and checkpoints for '{device}'.")
@@ -921,12 +922,34 @@ class PortEngine:
     def stage_patch_boot(self):
         Logger.header("STAGE 7: PATCH BOOT.IMG (FSTAB + PERMISSIVE SELINUX)")
         out_boot = self.output_dir / "boot.img"
-        if self.checkpoint.is_done("stage_patch_boot") and self.force_step != "patch_boot":
-            if out_boot.exists() and out_boot.stat().st_size > 0:
-                Logger.info("Patched boot.img already exists (checkpoint). Skipping.")
-                return out_boot
 
-        src_boot = self.target_part_dir / "boot.img"
+        src_boot = None
+        if self.boot_override:
+            cand = Path(self.boot_override).expanduser()
+            if not cand.exists():
+                Logger.error(f"Specified --boot image not found: {cand}")
+                sys.exit(1)
+            src_boot = cand
+            Logger.info(f"Using --boot override: {src_boot}")
+        else:
+            for ksu_cand in (
+                INPUT_DIR / f"boot_ksu_{self.device}.img",
+                BASE_DIR.parent / "input" / f"boot_ksu_{self.device}.img",
+            ):
+                if ksu_cand.exists():
+                    src_boot = ksu_cand
+                    Logger.info(f"Using KSU boot image override: {src_boot}")
+                    break
+
+        using_override = src_boot is not None
+        if self.checkpoint.is_done("stage_patch_boot") and self.force_step != "patch_boot" and not self.boot_override:
+            if out_boot.exists() and out_boot.stat().st_size > 0:
+                if not using_override or out_boot.stat().st_mtime >= src_boot.stat().st_mtime:
+                    Logger.info("Patched boot.img already exists (checkpoint). Skipping.")
+                    return out_boot
+
+        if src_boot is None:
+            src_boot = self.target_part_dir / "boot.img"
         if not src_boot.exists():
             Logger.error(f"Missing target boot.img at {src_boot}")
             sys.exit(1)
@@ -1164,6 +1187,7 @@ def main():
     )
     parser.add_argument("--format", choices=["img", "zip"], default="img", help="Output format (default: img)")
     parser.add_argument("--raw", action="store_true", help="Keep raw unsparse system.img and vendor.img")
+    parser.add_argument("--boot", help="Override source boot.img (e.g. a KernelSU-patched boot image)")
     args = parser.parse_args()
 
     if args.list_devices:
@@ -1175,7 +1199,7 @@ def main():
         avail = ", ".join(list_available_devices()) or "none"
         parser.error(f"--device is required (available: {avail})")
 
-    engine = PortEngine(device=args.device, clean=args.clean, force_step=args.step)
+    engine = PortEngine(device=args.device, clean=args.clean, force_step=args.step, boot_override=args.boot)
     engine.run(format_choice=args.format, sparse=not args.raw)
 
 

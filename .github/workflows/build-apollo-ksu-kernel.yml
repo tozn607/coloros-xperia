@@ -1,0 +1,207 @@
+name: Build Apollo KernelSU-Next Kernel (Linux 4.9)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: "LineageOS android_kernel_sony_sdm845 branch"
+        required: false
+        default: "lineage-22.2"
+      ksu_ref:
+        description: "KernelSU-Next git ref (branch/tag)"
+        required: false
+        default: "next"
+      base_boot_url:
+        description: "Optional direct URL to stock apollo boot.img for auto-repacking with magiskboot"
+        required: false
+        default: ""
+
+jobs:
+  build-apollo-ksu:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex git libelf-dev \
+            libssl-dev libncurses5-dev python3 unzip xz-utils zlib1g-dev \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Clone LineageOS Sony SDM845 kernel source
+        run: |
+          git clone --depth=1 -b "${{ inputs.kernel_branch }}" \
+            https://github.com/LineageOS/android_kernel_sony_sdm845.git kernel
+
+      - name: Fetch AOSP prebuilt Clang toolchain
+        run: |
+          mkdir -p clang
+          git clone --depth=1 -b master-kernel-build-2022 \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 clang-repo || true
+          if [ -d clang-repo/clang-r450784d ]; then
+            mv clang-repo/clang-r450784d/* clang/
+          else
+            curl -L --fail \
+              "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r536225.tar.gz" \
+              -o clang.tar.gz
+            tar -xzf clang.tar.gz -C clang
+          fi
+          rm -rf clang-repo clang.tar.gz
+          ./clang/bin/clang --version
+
+      - name: Integrate KernelSU-Next & non-GKI 4.9 manual hooks
+        working-directory: kernel
+        run: |
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/${{ inputs.ksu_ref }}/kernel/setup.sh" \
+            | bash -s "${{ inputs.ksu_ref }}"
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          def patch_once(path_str: str, marker: str, patterns):
+              p = Path(path_str)
+              txt = p.read_text()
+              if marker in txt:
+                  print(f"[*] {path_str} already patched")
+                  return
+              for old, new in patterns:
+                  if old in txt:
+                      p.write_text(txt.replace(old, new, 1))
+                      print(f"[+] Patched {path_str}")
+                      return
+              print(f"[!] WARN: could not match hook site in {path_str}; review manually")
+
+          # fs/exec.c
+          patch_once(
+              "fs/exec.c",
+              "ksu_handle_execveat",
+              [
+                  (
+                      "return do_execveat_common(AT_FDCWD, filename, argv, envp, 0);",
+                      "#ifdef CONFIG_KSU\n\tksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);\n#endif\n\treturn do_execveat_common(AT_FDCWD, filename, argv, envp, 0);",
+                  ),
+              ],
+          )
+
+          # fs/open.c
+          patch_once(
+              "fs/open.c",
+              "ksu_handle_faccessat",
+              [
+                  (
+                      "SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n{",
+                      "SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n#endif",
+                  ),
+              ],
+          )
+
+          # fs/read_write.c
+          patch_once(
+              "fs/read_write.c",
+              "ksu_handle_vfs_read",
+              [
+                  (
+                      "ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)\n{",
+                      "ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)\n{\n#ifdef CONFIG_KSU\n\tif (unlikely(ksu_vfs_read_hook))\n\t\tksu_handle_vfs_read(&file, &buf, &count, &pos);\n#endif",
+                  ),
+              ],
+          )
+
+          # fs/stat.c
+          patch_once(
+              "fs/stat.c",
+              "ksu_handle_stat",
+              [
+                  (
+                      "int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat, int flag)\n{",
+                      "int vfs_fstatat(int dfd, const char __user *filename, struct kstat *stat, int flag)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flag);\n#endif",
+                  ),
+                  (
+                      "int vfs_statx(int dfd, const char __user *filename, int flags,\n\t      struct kstat *stat, u32 request_mask)\n{",
+                      "int vfs_statx(int dfd, const char __user *filename, int flags,\n\t      struct kstat *stat, u32 request_mask)\n{\n#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flags);\n#endif",
+                  ),
+              ],
+          )
+
+          # drivers/input/input.c
+          patch_once(
+              "drivers/input/input.c",
+              "ksu_handle_input_handle_event",
+              [
+                  (
+                      "void input_event(struct input_dev *dev,\n\t\t unsigned int type, unsigned int code, int value)\n{",
+                      "void input_event(struct input_dev *dev,\n\t\t unsigned int type, unsigned int code, int value)\n{\n#ifdef CONFIG_KSU\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(&type, &code, &value);\n#endif",
+                  ),
+              ],
+          )
+
+          # fs/devpts/inode.c
+          patch_once(
+              "fs/devpts/inode.c",
+              "ksu_handle_devpts",
+              [
+                  (
+                      "return dentry->d_inode->i_private;",
+                      "#ifdef CONFIG_KSU\n\tksu_handle_devpts(dentry->d_inode);\n#endif\n\treturn dentry->d_inode->i_private;",
+                  ),
+              ],
+          )
+          PY
+
+      - name: Enable CONFIG_KSU in apollo defconfig and compile Image.gz-dtb
+        run: |
+          DEFCONFIG=$(find kernel/arch/arm64/configs -name '*apollo*defconfig' -o -name '*tama*apollo*defconfig' | head -n 1)
+          if [ -z "$DEFCONFIG" ]; then
+            echo "ERROR: Could not locate apollo defconfig!"
+            find kernel/arch/arm64/configs -maxdepth 3
+            exit 1
+          fi
+          echo "Using defconfig: $DEFCONFIG"
+          REL_DEFCONFIG="${DEFCONFIG#kernel/arch/arm64/configs/}"
+          {
+            echo ""
+            echo "CONFIG_KSU=y"
+            echo "CONFIG_KSU_MANUAL_HOOK=y"
+          } >> "$DEFCONFIG"
+
+          export PATH="$PWD/clang/bin:$PATH"
+          make -C kernel O="$PWD/out" \
+            ARCH=arm64 \
+            SUBARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            "$REL_DEFCONFIG"
+          make -C kernel O="$PWD/out" -j"$(nproc)" \
+            ARCH=arm64 \
+            SUBARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image.gz-dtb
+
+          mkdir -p artifacts
+          cp out/arch/arm64/boot/Image.gz-dtb artifacts/Image.gz-dtb
+          ls -lh artifacts/Image.gz-dtb
+
+      - name: Optionally repack boot_ksu_apollo.img
+        if: "${{ inputs.base_boot_url != '' }}"
+        run: |
+          curl -L --fail "${{ inputs.base_boot_url }}" -o base_boot.img
+          curl -L --fail "https://github.com/topjohnwu/Magisk/releases/latest/download/Magisk-v28.1.apk" -o magisk.apk || true
+          unzip -j magisk.apk lib/x86_64/libmagiskboot.so -d . && mv libmagiskboot.so magiskboot && chmod +x magiskboot
+          ./magiskboot unpack base_boot.img
+          cp artifacts/Image.gz-dtb kernel
+          ./magiskboot repack base_boot.img artifacts/boot_ksu_apollo.img
+          ls -lh artifacts/boot_ksu_apollo.img
+
+      - name: Upload kernel & boot artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: apollo-ksu-kernel
+          path: artifacts/*

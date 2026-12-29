@@ -21,6 +21,7 @@ show_help() {
     echo "  --format <FMT>           img | zip"
     echo "  --step <STAGE>           extract_target | extract_donor | unpack_fs | patch | repack | patch_boot | package"
     echo "  --raw                    Keep unsparse system.img & vendor.img"
+    echo "  --boot <PATH>            Override source boot.img (e.g. KernelSU boot image)"
     echo "  --help, -h               Show help"
 }
 
@@ -36,6 +37,7 @@ while [[ $# -gt 0 ]]; do
         --format) ARGS+=("--format" "$2"); shift 2 ;;
         --step) ARGS+=("--step" "$2"); shift 2 ;;
         --raw) ARGS+=("--raw"); shift ;;
+        --boot) ARGS+=("--boot" "$2"); shift 2 ;;
         --help|-h) show_help; exit 0 ;;
         *) echo "[-] Unknown option: $1"; show_help; exit 1 ;;
     esac
