@@ -50,6 +50,20 @@ dens="$(/system/bin/settings get secure display_density_forced 2>/dev/null || ec
 if [ "$dens" = "408" ] || [ "$dens" = "395" ]; then
     /system/bin/settings delete secure display_density_forced 2>/dev/null || true
 fi
+
+# Tune MSM8998 schedutil for responsive UI bursts
+for c in 0 4; do
+    gov_dir="/sys/devices/system/cpu/cpu${c}/cpufreq/schedutil"
+    [ -d "$gov_dir" ] || continue
+    if [ "$c" = "0" ]; then
+        echo 1171200 > "$gov_dir/hispeed_freq" 2>/dev/null || true
+    else
+        echo 1420800 > "$gov_dir/hispeed_freq" 2>/dev/null || true
+    fi
+    echo 80 > "$gov_dir/hispeed_load" 2>/dev/null || true
+    [ -w "$gov_dir/iowait_boost_enable" ] && echo 1 > "$gov_dir/iowait_boost_enable" 2>/dev/null || true
+    echo 40000 > "$gov_dir/down_rate_limit_us" 2>/dev/null || true
+done
 """,
         encoding="utf-8",
     )
