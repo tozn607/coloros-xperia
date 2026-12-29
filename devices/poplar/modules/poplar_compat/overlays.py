@@ -123,6 +123,14 @@ def _install_poplar_display_overlay(sys_inner: Path, base_dir: Path, logger):
                 '    <integer name="config_autoBrightnessDarkeningLightDebounce">4000</integer>\n'
                 '</resources>\n'
             ),
+            "strings.xml": (
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                '<resources>\n'
+                '    <string name="default_wallpaper_component" translatable="false">'
+                'com.sonymobile.xperiaxlivewallpaper2/com.sonymobile.xperiaxlivewallpaper2.XperiaXLiveWallpaperService'
+                '</string>\n'
+                '</resources>\n'
+            ),
         },
         sys_inner=sys_inner,
         base_dir=base_dir,

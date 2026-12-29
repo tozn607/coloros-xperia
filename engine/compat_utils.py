@@ -433,52 +433,116 @@ def install_prebuilt_wallpapers(
     sys_inner: Path,
     device_dir: Path,
     logger,
+    lwp_apk_name: str = "",
+    default_lwp_component: str = "",
+    default_static_hero: str = "",
 ) -> bool:
-    """Copy pre-extracted Xperia wallpaper group(s) from device prebuilt/wallpapers/ into ColorOS decouping_wallpaper."""
-    src_root = device_dir / "prebuilt" / "wallpapers"
-    if not src_root.is_dir():
-        logger.warn(f"  [!] Prebuilt wallpapers dir not found ({src_root}); skipping")
-        return False
+    """Install prebuilt Xperia interactive LWP APK, wallpaper group(s), and default wallpaper config."""
+    installed_any = False
 
-    groups = sorted(p for p in src_root.iterdir() if p.is_dir())
-    if not groups:
-        logger.warn(f"  [!] No wallpaper groups found under {src_root}; skipping")
-        return False
-
-    # Remove legacy raw APK directories from /system/product/app/ (commit 90ac6a1)
-    for legacy_name in ("XperiaLoopsLWP", "XperiaLiquidXZ2"):
-        legacy_dir = sys_inner / "product" / "app" / legacy_name
-        if legacy_dir.exists():
-            shutil.rmtree(legacy_dir, ignore_errors=True)
-            logger.info(f"  [-] Removed legacy raw wallpaper APK dir /system/product/app/{legacy_name}")
+    # 1. Interactive live wallpaper APK -> /system/product/app/<Stem>/<ApkName>
+    if lwp_apk_name:
+        src_apk = device_dir / "prebuilt" / lwp_apk_name
+        if src_apk.exists():
+            app_name = Path(lwp_apk_name).stem
+            dst_dir = sys_inner / "product" / "app" / app_name
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            dst_dir.chmod(0o755)
+            dst_apk = dst_dir / lwp_apk_name
+            shutil.copy2(src_apk, dst_apk)
+            dst_apk.chmod(0o644)
+            installed_any = True
+            logger.info(f"  [+] Installed interactive LWP prebuilt -> /system/product/app/{app_name}/{lwp_apk_name}")
+        else:
+            logger.warn(f"  [!] Prebuilt live wallpaper APK not found ({src_apk}); skipping")
 
     decouping_dir = sar_root / "my_product" / "decouping_wallpaper"
     if not decouping_dir.exists():
         alt = sys_inner / "my_product" / "decouping_wallpaper"
         if alt.exists():
             decouping_dir = alt
-    group_root = decouping_dir / "common" / "wallpaper_group"
-    group_root.mkdir(parents=True, exist_ok=True)
 
-    installed = 0
-    for src_group in groups:
-        dst_group = group_root / src_group.name
-        shutil.rmtree(dst_group, ignore_errors=True)
-        dst_group.mkdir(parents=True, exist_ok=True)
-        dst_group.chmod(0o755)
-        for src_file in sorted(src_group.iterdir()):
-            if not src_file.is_file():
-                continue
-            dst_file = dst_group / src_file.name
-            shutil.copy2(src_file, dst_file)
-            dst_file.chmod(0o644)
-        installed += 1
-        logger.info(
-            f"  [+] Installed prebuilt wallpaper group {src_group.name} -> "
-            f"/my_product/decouping_wallpaper/common/wallpaper_group/{src_group.name}"
+    # 2. Native ColorOS wallpaper groups (static/mix) -> /my_product/decouping_wallpaper/common/wallpaper_group/
+    src_root = device_dir / "prebuilt" / "wallpapers"
+    if src_root.is_dir():
+        groups = sorted(p for p in src_root.iterdir() if p.is_dir())
+        if groups:
+            group_root = decouping_dir / "common" / "wallpaper_group"
+            group_root.mkdir(parents=True, exist_ok=True)
+            for src_group in groups:
+                dst_group = group_root / src_group.name
+                shutil.rmtree(dst_group, ignore_errors=True)
+                dst_group.mkdir(parents=True, exist_ok=True)
+                dst_group.chmod(0o755)
+                for src_file in sorted(src_group.iterdir()):
+                    if not src_file.is_file():
+                        continue
+                    dst_file = dst_group / src_file.name
+                    shutil.copy2(src_file, dst_file)
+                    dst_file.chmod(0o644)
+                installed_any = True
+                logger.info(
+                    f"  [+] Installed prebuilt wallpaper group {src_group.name} -> "
+                    f"/my_product/decouping_wallpaper/common/wallpaper_group/{src_group.name}"
+                )
+
+    # 3. Default static/lockscreen fallback image -> default_wallpaper.png / default_wallpaper_lock.png
+    default_dir = decouping_dir / "default"
+    if default_static_hero:
+        hero_src = src_root / default_static_hero
+        if hero_src.exists():
+            default_dir.mkdir(parents=True, exist_ok=True)
+            dst_main = default_dir / "default_wallpaper.png"
+            dst_lock = default_dir / "default_wallpaper_lock.png"
+            converted = False
+            sips = shutil.which("sips")
+            ffmpeg = shutil.which("ffmpeg")
+            if sips:
+                r = subprocess.run(
+                    [sips, "-s", "format", "png", str(hero_src), "--out", str(dst_main)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+                converted = r.returncode == 0 and dst_main.exists() and dst_main.stat().st_size > 0
+            elif ffmpeg:
+                r = subprocess.run(
+                    [ffmpeg, "-y", "-loglevel", "error", "-i", str(hero_src), str(dst_main)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+                converted = r.returncode == 0 and dst_main.exists() and dst_main.stat().st_size > 0
+            if not converted:
+                shutil.copy2(hero_src, dst_main)
+            dst_main.chmod(0o644)
+            shutil.copy2(dst_main, dst_lock)
+            dst_lock.chmod(0o644)
+            for stale_webp in ("default_wallpaper.webp", "default_wallpaper_lock.webp"):
+                (default_dir / stale_webp).unlink(missing_ok=True)
+            logger.info(f"  [+] Set Xperia default static/lock wallpaper from {default_static_hero}")
+
+    # 4. Default live wallpaper component in phone_color_default_theme_maps.xml (top-level for empty ro.hw.phone.color)
+    maps_xml = default_dir / "phone_color_default_theme_maps.xml"
+    if default_lwp_component and maps_xml.exists():
+        txt = maps_xml.read_text(encoding="utf-8", errors="ignore")
+        txt = re.sub(
+            r"^[ \t]*<DefaultWallpaperComponent>.*?</DefaultWallpaperComponent>[ \t]*\r?\n?",
+            "",
+            txt,
+            flags=re.MULTILINE,
         )
+        txt = txt.replace("<DefaultWallpaper>default_wallpaper.webp</DefaultWallpaper>", "<DefaultWallpaper>default_wallpaper.png</DefaultWallpaper>")
+        txt = txt.replace("<DefaultWallpaperLock>default_wallpaper_lock.webp</DefaultWallpaperLock>", "<DefaultWallpaperLock>default_wallpaper_lock.png</DefaultWallpaperLock>")
+        if "<PhoneColors>" in txt:
+            txt = txt.replace(
+                "<PhoneColors>",
+                f"<PhoneColors>\n        <DefaultWallpaperComponent>{default_lwp_component}</DefaultWallpaperComponent>",
+                1,
+            )
+            maps_xml.write_text(txt, encoding="utf-8")
+            maps_xml.chmod(0o644)
+            logger.info(f"  [+] Set default live wallpaper component -> {default_lwp_component}")
 
-    # Bump <versionCode> in wallpaper_info.xml so CacheBuiltInStaticWallpaperDaoImpl refreshes
+    # 5. Bump <versionCode> in wallpaper_info.xml so CacheBuiltInStaticWallpaperDaoImpl refreshes
     info_xml = decouping_dir / "wallpaper_info.xml"
     if info_xml.exists():
         txt = info_xml.read_text(encoding="utf-8", errors="ignore")
@@ -489,4 +553,4 @@ def install_prebuilt_wallpapers(
             info_xml.chmod(0o644)
             logger.info("  [+] Bumped wallpaper_info.xml versionCode -> 1300004")
 
-    return installed > 0
+    return installed_any

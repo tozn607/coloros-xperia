@@ -114,6 +114,9 @@ def apply(context):
         sys_inner,
         Path(context.get("device_dir") or (base_dir / "devices" / "poplar")),
         logger,
+        lwp_apk_name="XperiaLoopsLWP.apk",
+        default_lwp_component="com.sonymobile.xperiaxlivewallpaper2/com.sonymobile.xperiaxlivewallpaper2.XperiaXLiveWallpaperService",
+        default_static_hero="01_XperiaLoops/xperia_loops_00_hero.jpg",
     )
 
     _fix_nfc_compat(sys_inner, target_sys_inner, logger)

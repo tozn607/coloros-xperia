@@ -282,6 +282,9 @@ def apply(context):
         sys_inner,
         Path(context.get("device_dir") or (base_dir / "devices" / "apollo")),
         logger,
+        lwp_apk_name="XperiaLiquidXZ2.apk",
+        default_lwp_component="com.codex.xz2wallpapers/com.codex.xz2wallpapers.VideoWallpaper$Black",
+        default_static_hero="01_XperiaLiquid/xperia_liquid_black.jpg",
     )
 
     _install_apollo_display_overlay(sys_inner, base_dir, logger)

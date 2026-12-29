@@ -187,6 +187,14 @@ def _install_apollo_display_overlay(sys_inner: Path, base_dir: Path, logger):
                 '    <integer name="config_autoBrightnessDarkeningLightDebounce">4000</integer>\n'
                 '</resources>\n'
             ),
+            "strings.xml": (
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                '<resources>\n'
+                '    <string name="default_wallpaper_component" translatable="false">'
+                'com.codex.xz2wallpapers/com.codex.xz2wallpapers.VideoWallpaper$Black'
+                '</string>\n'
+                '</resources>\n'
+            ),
             "arrays.xml": (
                 '<?xml version="1.0" encoding="utf-8"?>\n'
                 '<resources>\n'
