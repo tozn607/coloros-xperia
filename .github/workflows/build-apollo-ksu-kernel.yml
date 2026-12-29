@@ -78,26 +78,55 @@ jobs:
               if new_txt != txt:
                   p.write_text(new_txt)
 
-          # Linux 4.9 compat: kvmalloc_array was added in Linux 4.12 (kvfree already exists in mm.h)
-          sym_res = ksu_root / "infra" / "symbol_resolver.c"
-          if sym_res.exists():
-              stxt = sym_res.read_text(errors="ignore")
-              if "kvmalloc_array(" in stxt and "static inline void *ksu_kvmalloc_array" not in stxt:
-                  compat = (
-                      "\n#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)\n"
-                      "#include <linux/vmalloc.h>\n"
-                      "static inline void *ksu_kvmalloc_array(size_t n, size_t size, gfp_t flags)\n"
-                      "{\n"
-                      "\tvoid *p = kmalloc_array(n, size, flags | __GFP_NOWARN);\n"
-                      "\treturn p ? p : vmalloc(n * size);\n"
-                      "}\n"
-                      "#define kvmalloc_array ksu_kvmalloc_array\n"
-                      "#endif\n"
-                  )
-                  anchor = "#include <linux/version.h>"
-                  if anchor in stxt:
-                      sym_res.write_text(stxt.replace(anchor, anchor + compat, 1))
-                      print("[+] Added Linux 4.9 kvmalloc_array compat in infra/symbol_resolver.c")
+          # Linux 4.9 compat header injected across drivers/kernelsu/ (covers __poll_t/EPOLL* < 4.16 and kvmalloc_array < 4.12)
+          compat_h = ksu_root / "compat" / "neva_49_compat.h"
+          compat_h.parent.mkdir(parents=True, exist_ok=True)
+          compat_h.write_text(
+              "#ifndef _NEVA_KSU_49_COMPAT_H\n"
+              "#define _NEVA_KSU_49_COMPAT_H\n"
+              "#include <linux/version.h>\n"
+              "#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)\n"
+              "#include <linux/poll.h>\n"
+              "typedef unsigned int __poll_t;\n"
+              "#ifndef EPOLLIN\n"
+              "#define EPOLLIN POLLIN\n"
+              "#endif\n"
+              "#ifndef EPOLLOUT\n"
+              "#define EPOLLOUT POLLOUT\n"
+              "#endif\n"
+              "#ifndef EPOLLERR\n"
+              "#define EPOLLERR POLLERR\n"
+              "#endif\n"
+              "#ifndef EPOLLHUP\n"
+              "#define EPOLLHUP POLLHUP\n"
+              "#endif\n"
+              "#ifndef EPOLLRDNORM\n"
+              "#define EPOLLRDNORM POLLRDNORM\n"
+              "#endif\n"
+              "#ifndef EPOLLWRNORM\n"
+              "#define EPOLLWRNORM POLLWRNORM\n"
+              "#endif\n"
+              "#endif\n"
+              "#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 12, 0)\n"
+              "#include <linux/slab.h>\n"
+              "#include <linux/vmalloc.h>\n"
+              "static inline void *ksu_kvmalloc_array(size_t n, size_t size, gfp_t flags)\n"
+              "{\n"
+              "\tvoid *p = kmalloc_array(n, size, flags | __GFP_NOWARN);\n"
+              "\treturn p ? p : vmalloc(n * size);\n"
+              "}\n"
+              "#ifndef kvmalloc_array\n"
+              "#define kvmalloc_array ksu_kvmalloc_array\n"
+              "#endif\n"
+              "#endif\n"
+              "#endif\n"
+          )
+          kbuild_p = ksu_root / "Kbuild"
+          kbuild_txt = kbuild_p.read_text(errors="ignore")
+          inc_line = "ccflags-y += -include $(KSU_KERNEL_DIR)/compat/neva_49_compat.h"
+          if inc_line not in kbuild_txt:
+              kbuild_p.write_text(kbuild_txt.rstrip() + "\n" + inc_line + "\n")
+              print("[+] Added neva_49_compat.h force-include to drivers/kernelsu/Kbuild")
           PY
 
           python3 - <<'PY'
