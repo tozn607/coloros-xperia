@@ -895,6 +895,36 @@ class PortEngine:
             ven_data = ven_data.replace(therm_old, therm_new, 1)
             Logger.success("  [+] Patched vendor.img in-place (thermal-engine.conf: disable early 44.4C-50.5C hotplug_4..7 isolation)")
 
+        if "disable_vendor_a2dp_offload" in target_dev.get("vendor_patches", []):
+            a2dp_patches = [
+                (
+                    "init.qcom.rc a2dp_offload reset trigger",
+                    b"on property:persist.bluetooth.a2dp_offload.disabled=true\n    setprop persist.bluetooth.a2dp_offload.disabled false",
+                    b"#n property:persist.bluetooth.a2dp_offload.disabled=true\n#   setprop persist.bluetooth.a2dp_offload.disabled false",
+                ),
+                (
+                    "build.prop ro.bluetooth.a2dp_offload.supported",
+                    b"ro.bluetooth.a2dp_offload.supported=true",
+                    b"#o.bluetooth.a2dp_offload.supported=true",
+                ),
+                (
+                    "build.prop persist.bluetooth.a2dp_offload.disabled",
+                    b"persist.bluetooth.a2dp_offload.disabled=false",
+                    b"#ersist.bluetooth.a2dp_offload.disabled=false",
+                ),
+                (
+                    "build.prop vendor.audio.feature.a2dp_offload.enable",
+                    b"vendor.audio.feature.a2dp_offload.enable=true",
+                    b"#endor.audio.feature.a2dp_offload.enable=true",
+                ),
+            ]
+            for label, old, new in a2dp_patches:
+                assert len(old) == len(new), f"Length mismatch for {label}"
+                hits = ven_data.count(old)
+                assert hits >= 1, f"Expected >=1 {label} site in vendor.img, found {hits}"
+                ven_data = ven_data.replace(old, new)
+                Logger.success(f"  [+] Patched vendor.img in-place ({label}, {hits} hit(s))")
+
         zram_cfg = target_dev.get("zram_patch")
         if zram_cfg and zram_cfg.get("from") and zram_cfg.get("to"):
             zram_old = f"zramsize={zram_cfg['from']}".encode("ascii")
