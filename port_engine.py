@@ -912,11 +912,6 @@ class PortEngine:
                     b"persist.bluetooth.a2dp_offload.disabled=false",
                     b"#ersist.bluetooth.a2dp_offload.disabled=false",
                 ),
-                (
-                    "build.prop vendor.audio.feature.a2dp_offload.enable",
-                    b"vendor.audio.feature.a2dp_offload.enable=true",
-                    b"#endor.audio.feature.a2dp_offload.enable=true",
-                ),
             ]
             for label, old, new in a2dp_patches:
                 assert len(old) == len(new), f"Length mismatch for {label}"
