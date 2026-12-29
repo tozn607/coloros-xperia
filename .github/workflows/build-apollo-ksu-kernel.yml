@@ -366,9 +366,10 @@ jobs:
           grep -q "^CONFIG_KSU=y$" out/.config
           grep -q "^CONFIG_KSU_MANUAL_HOOK=y$" out/.config
 
-          # Build drivers/kernelsu/ first (via Makefile `%/: prepare scripts FORCE`) so its
-          # $(shell sed -i ...) 4.9 backports (path_umount, seccomp filter_count, selinux_inode/cred)
-          # apply before fs/kernel/security compile, and any KSU compile issue fails fast.
+          # Pre-generate security/selinux/flask.h (included by KernelSU selinux.h -> avc.h),
+          # then build drivers/kernelsu/ first so Kbuild's $(shell sed -i ...) 4.9 backports
+          # (path_umount, seccomp filter_count, selinux_inode/cred) apply before Image.gz-dtb.
+          make "${MAKE_ARGS[@]}" -j"$(nproc)" security/selinux/
           make "${MAKE_ARGS[@]}" -j"$(nproc)" drivers/kernelsu/
 
           make "${MAKE_ARGS[@]}" -j"$(nproc)" Image.gz-dtb
